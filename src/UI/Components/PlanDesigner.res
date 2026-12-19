@@ -372,7 +372,7 @@ let make = (
                 y="46"
                 fontSize="11"
                 fill="var(--svg-text-muted)"
-                fontFamily="JetBrains Mono, monospace"
+                fontFamily="IBM Plex Mono, monospace"
               >
                 {React.string(subtitle)}
               </text>

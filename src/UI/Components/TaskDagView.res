@@ -291,7 +291,7 @@ let make = (
                       textAnchor="middle"
                       fontSize="10"
                       fill={isCrit ? "var(--accent)" : "var(--svg-text-muted)"}
-                      fontFamily="JetBrains Mono, monospace"
+                      fontFamily="IBM Plex Mono, monospace"
                     >
                       {React.string(`+${Int.toString(dep.lagDays)}d`)}
                     </text>
@@ -379,7 +379,7 @@ let make = (
                   y="45"
                   fontSize="11"
                   fill="var(--ink-secondary)"
-                  fontFamily="JetBrains Mono, monospace"
+                  fontFamily="IBM Plex Mono, monospace"
                 >
                   {React.string(dateStr)}
                 </text>

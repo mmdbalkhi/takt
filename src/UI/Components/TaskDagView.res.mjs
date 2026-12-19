@@ -228,7 +228,7 @@ function TaskDagView(props) {
                 dep.lagDays > 0 ? JsxRuntime.jsx("text", {
                     children: `+` + dep.lagDays.toString() + `d`,
                     fill: isCrit ? "var(--accent)" : "var(--svg-text-muted)",
-                    fontFamily: "JetBrains Mono, monospace",
+                    fontFamily: "IBM Plex Mono, monospace",
                     fontSize: "10",
                     textAnchor: "middle",
                     x: cx.toString(),
@@ -303,7 +303,7 @@ function TaskDagView(props) {
                 JsxRuntime.jsx("text", {
                   children: dateStr,
                   fill: "var(--ink-secondary)",
-                  fontFamily: "JetBrains Mono, monospace",
+                  fontFamily: "IBM Plex Mono, monospace",
                   fontSize: "11",
                   x: "12",
                   y: "45"
