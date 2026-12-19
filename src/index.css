@@ -2684,3 +2684,30 @@ textarea:focus-visible {
     animation-duration: 0.01ms !important;
   }
 }
+
+.github-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 36px;
+  height: 36px;
+  padding: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--ink-secondary);
+  border: 1px solid transparent;
+  transition: background-color var(--transition), color var(--transition), border-color var(--transition);
+  text-decoration: none;
+}
+
+.github-btn:hover {
+  background: var(--accent-soft);
+  color: var(--accent);
+  border-color: var(--border-hairline);
+}
+
+.github-btn svg {
+  width: 20px;
+  height: 20px;
+  fill: currentColor;
+}
