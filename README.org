@@ -1,0 +1,43 @@
+* Takt — Local-First Task & Project Scheduler
+
+** Overview
+Takt is a personal, offline-first task and project scheduling
+application.  It runs entirely in the browser using [[https://rescript-lang.org/][ReScript]], React,
+and IndexedDB — no backend, no authentication, no data leaves your
+machine.
+
+** What is this?
+A lit guide for planning your day, week, or project.
+- Supports **Gregorian** and **Jalali (Solar Hijri / Persian)** calendars
+- DAG-based task dependencies with lag days
+- Themeable UI (light/dark color schemes)
+- Persistent local storage via IndexedDB
+- Incremental scheduling with conflict detection
+
+** Tech Stack
+- **ReScript 12.3.1** — compiled to ES modules in-source
+- **React 19** — with `@rescript/react`
+- **IndexedDB** — local persistence (`takt` database)
+- **Custom CSS** — no Tailwind utility sprawl
+- **Vite** — dev server and production build
+
+** License
+This project is released under the **MIT License**.
+
+** How I built this
+I used [Google Gemini](https://ai.google.dev/) free plan to vibe-code
+this application. The Gemini API key is configured via `.env.local` —
+see the [AI Studio](https://ai.studio) setup.
+
+** Quick Start
+#+begin_src bash
+# 1. Install dependencies
+npm install
+
+# 2. Run locally
+npm run dev
+#+end_src
+
+** See Also
+- [ReScript sources](src/)
+- [UI Components](src/UI/Components/)
