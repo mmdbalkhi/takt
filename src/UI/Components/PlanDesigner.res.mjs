@@ -336,7 +336,7 @@ function PlanDesigner(props) {
                     JsxRuntime.jsx("text", {
                       children: subtitle,
                       fill: "var(--svg-text-muted)",
-                      fontFamily: "JetBrains Mono, monospace",
+                      fontFamily: "IBM Plex Mono, monospace",
                       fontSize: "11",
                       x: "12",
                       y: "46"
