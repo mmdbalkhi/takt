@@ -1,4 +1,4 @@
-// Atomic repository adapter over IndexedDB for Takt.
+// Atomic repository adapter over IndexedDB for yatl.
 
 open Types
 

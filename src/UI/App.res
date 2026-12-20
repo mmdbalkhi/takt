@@ -1,4 +1,4 @@
-// Takt application shell — Phase 6:
+// yatl application shell — Phase 6:
 // Calendar (Month default / Week with drag-and-drop), Today, Inbox/All (tags, dates, saved views),
 // Projects, Plans (visual DAG designer + Draft-to-Active baseline locking + SVG edge creation),
 // Graph (live task DAG + critical path + cascade shift), Review, Activity & JSON Backup,
@@ -1449,7 +1449,7 @@ let make = () => {
         t.scheduledDate->Option.mapOr(false, d => DateOnly.equals(d, appState.today))
       )->Array.length
     let body = `${Int.toString(todayCount)} scheduled today, ${Int.toString(overdueCount)} overdue.`
-    Browser.notifyUser("Takt Reminders", body)
+    Browser.notifyUser("yatl Reminders", body)
     showNotice(`Reminders: ${body}`)
   }
 
@@ -1548,7 +1548,7 @@ let make = () => {
       ~now,
     )
     let stamp = DateOnly.toString(appState.today)
-    Browser.downloadJson(`takt-backup-${stamp}.json`, json)
+    Browser.downloadJson(`yatl-backup-${stamp}.json`, json)
   }
 
   let handleImportFile = (evt: ReactEvent.Form.t) => {
@@ -2173,7 +2173,7 @@ let make = () => {
           <h2 className="editor-title"> {React.string("Local JSON Backup")} </h2>
           <p className="page-subtitle">
             {React.string(
-              `Database "takt" (schema v${Int.toString(Migrations.currentVersion)}) · ${Int.toString(Array.length(appState.projects))} projects · ${Int.toString(counts.total)} tasks · ${Int.toString(counts.planCount)} plans · ${Int.toString(Array.length(appState.dependencies))} deps · ${Int.toString(Array.length(appState.workSessions))} sessions · ${Int.toString(Array.length(appState.activityEvents))} events`,
+              `Database "yatl" (schema v${Int.toString(Migrations.currentVersion)}) · ${Int.toString(Array.length(appState.projects))} projects · ${Int.toString(counts.total)} tasks · ${Int.toString(counts.planCount)} plans · ${Int.toString(Array.length(appState.dependencies))} deps · ${Int.toString(Array.length(appState.workSessions))} sessions · ${Int.toString(Array.length(appState.activityEvents))} events`,
             )}
           </p>
         </div>
@@ -2370,7 +2370,7 @@ let make = () => {
     <header className="topbar">
       <div className="topbar-inner">
           <a
-            href="https://github.com/mmdbalkhi/takt"
+            href="https://github.com/mmdbalkhi/yatl"
             target="_blank"
             rel="noopener noreferrer"
             ariaLabel="View source on GitHub"
@@ -2381,7 +2381,7 @@ let make = () => {
             </svg>
           </a>
         <button type_="button" className="brand-mark" onClick={_ => setActiveView(_ => CalendarTab)}>
-          {React.string("Takt")}
+          {React.string("yatl")}
         </button>
 
         <nav className="topnav" ariaLabel="Primary navigation">

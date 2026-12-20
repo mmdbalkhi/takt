@@ -3,9 +3,9 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>Takt</title>
+    <title>yatl</title>
     <meta name="description" content="Personal, local-first task and project scheduling application built with ReScript, React, and IndexedDB." />
-    <meta property="og:title" content="Takt" />
+    <meta property="og:title" content="yatl" />
     <meta property="og:description" content="Personal, local-first task and project scheduling application built with ReScript, React, and IndexedDB." />
     <meta property="og:type" content="website" />
     <meta name="twitter:card" content="summary_large_image" />
@@ -28,7 +28,7 @@
           'goy-dark': true
         };
         try {
-          var t = window.localStorage.getItem('takt-theme');
+          var t = window.localStorage.getItem('yatl-theme');
           var key = t && Object.prototype.hasOwnProperty.call(valid, t) ? t : 'kashi-light';
           document.documentElement.setAttribute('data-theme', key);
           document.documentElement.style.colorScheme = valid[key] ? 'dark' : 'light';

@@ -1,4 +1,4 @@
-// Pure, user-triggered sample workspace builder for exploring Takt features.
+// Pure, user-triggered sample workspace builder for exploring yatl features.
 // Never auto-loaded on startup.
 
 open Types

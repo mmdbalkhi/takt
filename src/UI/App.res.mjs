@@ -1537,7 +1537,7 @@ function App(props) {
       }
     }).length;
     let body = todayCount.toString() + ` scheduled today, ` + overdueCount.toString() + ` overdue.`;
-    Browser.notifyUser("Takt Reminders", body);
+    Browser.notifyUser("yatl Reminders", body);
     showNotice(`Reminders: ` + body, undefined);
   };
   let handleEnableReminders = () => {
@@ -1675,7 +1675,7 @@ function App(props) {
     let now = Date.now();
     let json = ExportImport.exportJson(appState.projects, appState.tasks, appState.plans, appState.dependencies, appState.workSessions, appState.activityEvents, savedViews, Primitive_option.some(Theme.toString(activeTheme)), Primitive_option.some(Types.calendarSystemToString(calendarSystem)), now);
     let stamp = DateOnly.toString(appState.today);
-    Browser.downloadJson(`takt-backup-` + stamp + `.json`, json);
+    Browser.downloadJson(`yatl-backup-` + stamp + `.json`, json);
   };
   let handleImportFile = evt => {
     let files = evt.target.files;
@@ -2397,7 +2397,7 @@ function App(props) {
                   className: "editor-title"
                 }),
                 JsxRuntime.jsx("p", {
-                  children: `Database "takt" (schema v` + Migrations.currentVersion.toString() + `) · ` + appState.projects.length.toString() + ` projects · ` + counts.total.toString() + ` tasks · ` + counts.planCount.toString() + ` plans · ` + appState.dependencies.length.toString() + ` deps · ` + appState.workSessions.length.toString() + ` sessions · ` + appState.activityEvents.length.toString() + ` events`,
+                  children: `Database "yatl" (schema v` + Migrations.currentVersion.toString() + `) · ` + appState.projects.length.toString() + ` projects · ` + counts.total.toString() + ` tasks · ` + counts.planCount.toString() + ` plans · ` + appState.dependencies.length.toString() + ` deps · ` + appState.workSessions.length.toString() + ` sessions · ` + appState.activityEvents.length.toString() + ` events`,
                   className: "page-subtitle"
                 })
               ]
@@ -3042,12 +3042,12 @@ function App(props) {
               }),
               "aria-label": "View source on GitHub",
               className: "github-btn",
-              href: "https://github.com/mmdbalkhi/takt",
+              href: "https://github.com/mmdbalkhi/yatl",
               rel: "noopener noreferrer",
               target: "_blank"
             }),
             JsxRuntime.jsx("button", {
-              children: "Takt",
+              children: "yatl",
               className: "brand-mark",
               type: "button",
               onClick: param => setActiveView(param => "CalendarTab")

@@ -92,7 +92,7 @@ function FocusTimerBar(props) {
         Browser.playTimerChime();
       }
       let title = Stdlib_Option.mapOr(task, "Focus task", t => t.title);
-      Browser.notifyUser("Takt Focus Complete", timer.targetMinutes.toString() + `m finished on "` + title + `"`);
+      Browser.notifyUser("yatl Focus Complete", timer.targetMinutes.toString() + `m finished on "` + title + `"`);
     }
   }, [isFinished]);
   let match$3 = timer.mode;

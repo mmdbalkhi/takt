@@ -242,7 +242,7 @@ let make = (
           >
             <defs>
               <marker
-                id="takt-task-arrow"
+                id="yatl-task-arrow"
                 markerWidth="8"
                 markerHeight="8"
                 refX="7"
@@ -252,7 +252,7 @@ let make = (
                 <path d="M0,1 L7,4 L0,7 Z" fill="var(--svg-text-muted)" />
               </marker>
               <marker
-                id="takt-crit-arrow"
+                id="yatl-crit-arrow"
                 markerWidth="8"
                 markerHeight="8"
                 refX="7"
@@ -282,7 +282,7 @@ let make = (
                     fill="none"
                     stroke={isCrit ? "var(--accent)" : "var(--svg-edge)"}
                     strokeWidth={isCrit ? "2.5" : "1.5"}
-                    markerEnd={isCrit ? "url(#takt-crit-arrow)" : "url(#takt-task-arrow)"}
+                    markerEnd={isCrit ? "url(#yatl-crit-arrow)" : "url(#yatl-task-arrow)"}
                   />
                   {if dep.lagDays > 0 {
                     <text

@@ -286,7 +286,7 @@ let make = (
         >
           <defs>
             <marker
-              id="takt-arrow"
+              id="yatl-arrow"
               markerWidth="8"
               markerHeight="8"
               refX="7"
@@ -316,7 +316,7 @@ let make = (
                   fill="none"
                   stroke="var(--svg-edge)"
                   strokeWidth="1.5"
-                  markerEnd="url(#takt-arrow)"
+                  markerEnd="url(#yatl-arrow)"
                 />
               }
             )

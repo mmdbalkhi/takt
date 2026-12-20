@@ -76,7 +76,7 @@ let make = (
         Browser.playTimerChime()
       }
       let title = task->Option.mapOr("Focus task", t => t.title)
-      Browser.notifyUser("Takt Focus Complete", `${Int.toString(timer.targetMinutes)}m finished on "${title}"`)
+      Browser.notifyUser("yatl Focus Complete", `${Int.toString(timer.targetMinutes)}m finished on "${title}"`)
     }
     None
   }, [isFinished])

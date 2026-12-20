@@ -58,7 +58,7 @@ let notifyUser = (function (title, body) {
 let getStoredTheme = (function () {
   try {
     if (typeof window === 'undefined' || !window.localStorage) return undefined;
-    const v = window.localStorage.getItem('takt-theme');
+    const v = window.localStorage.getItem('yatl-theme');
     return typeof v === 'string' && v.length > 0 ? v : undefined;
   } catch (_e) {
     return undefined;
@@ -72,7 +72,7 @@ let applyTheme = (function (themeKey, isDark) {
       document.documentElement.style.colorScheme = isDark ? 'dark' : 'light';
     }
     if (typeof window !== 'undefined' && window.localStorage) {
-      window.localStorage.setItem('takt-theme', themeKey);
+      window.localStorage.setItem('yatl-theme', themeKey);
     }
   } catch (_e) {}
 });
@@ -80,7 +80,7 @@ let applyTheme = (function (themeKey, isDark) {
 let getStoredCalendarSystem = (function () {
   try {
     if (typeof window === 'undefined' || !window.localStorage) return undefined;
-    const v = window.localStorage.getItem('takt-calendar');
+    const v = window.localStorage.getItem('yatl-calendar');
     return typeof v === 'string' && v.length > 0 ? v : undefined;
   } catch (_e) {
     return undefined;
@@ -90,7 +90,7 @@ let getStoredCalendarSystem = (function () {
 let setStoredCalendarSystem = (function (systemKey) {
   try {
     if (typeof window !== 'undefined' && window.localStorage) {
-      window.localStorage.setItem('takt-calendar', systemKey);
+      window.localStorage.setItem('yatl-calendar', systemKey);
     }
   } catch (_e) {}
 });
@@ -98,7 +98,7 @@ let setStoredCalendarSystem = (function (systemKey) {
 let getChimeEnabled = (function () {
   try {
     if (typeof window === 'undefined' || !window.localStorage) return true;
-    const v = window.localStorage.getItem('takt-chime');
+    const v = window.localStorage.getItem('yatl-chime');
     if (v === 'false' || v === '0') return false;
     return true;
   } catch (_e) {
@@ -109,7 +109,7 @@ let getChimeEnabled = (function () {
 let setChimeEnabled = (function (enabled) {
   try {
     if (typeof window !== 'undefined' && window.localStorage) {
-      window.localStorage.setItem('takt-chime', enabled ? 'true' : 'false');
+      window.localStorage.setItem('yatl-chime', enabled ? 'true' : 'false');
     }
   } catch (_e) {}
 });

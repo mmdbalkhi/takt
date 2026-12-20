@@ -163,7 +163,7 @@ function applyMigrations(db, tx, oldVersion, _newVersion) {
   }
 }
 
-let dbName = "takt";
+let dbName = "yatl";
 
 let currentVersion = 1;
 

@@ -279,7 +279,7 @@ function PlanDesigner(props) {
                     d: "M0,1 L7,4 L0,7 Z",
                     fill: "var(--svg-text-muted)"
                   }),
-                  id: "takt-arrow",
+                  id: "yatl-arrow",
                   markerHeight: "8",
                   markerWidth: "8",
                   orient: "auto",
@@ -301,7 +301,7 @@ function PlanDesigner(props) {
                 return JsxRuntime.jsx("path", {
                   d: d,
                   fill: "none",
-                  markerEnd: "url(#takt-arrow)",
+                  markerEnd: "url(#yatl-arrow)",
                   stroke: "var(--svg-edge)",
                   strokeWidth: "1.5"
                 }, predId + `->` + target.step.id);

@@ -2,10 +2,10 @@ import 'fake-indexeddb/auto';
 import { run as runDomainTests } from './Domain/DomainTests.res.mjs';
 import { run as runStorageTests } from './Infrastructure/StorageTests.res.mjs';
 
-console.log('--- Takt Domain Tests ---');
+console.log('--- yatl Domain Tests ---');
 const domainRes = runDomainTests();
 
-console.log('\n--- Takt IndexedDB Storage Tests ---');
+console.log('\n--- yatl IndexedDB Storage Tests ---');
 const storageRes = await runStorageTests();
 
 const totalPassed = domainRes.passed + storageRes.passed;

@@ -1,4 +1,4 @@
-// Core domain types for Takt.
+// Core domain types for yatl.
 // DateOnly values ("YYYY-MM-DD") are kept strictly separate from epoch ms timestamps.
 
 type timestamp = float

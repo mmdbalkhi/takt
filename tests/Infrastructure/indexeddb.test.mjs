@@ -19,7 +19,7 @@ const freshDb = async (name) => {
 
 describe("Migrations (schema v1)", () => {
   test("creates all seven stores with expected key paths", async () => {
-    const db = await openDb("takt-test-migrations", Migrations.currentVersion, Migrations.migrations);
+    const db = await openDb("yatl-test-migrations", Migrations.currentVersion, Migrations.migrations);
     try {
       assert.deepEqual(
         Array.from(db.objectStoreNames).sort(),
@@ -36,7 +36,7 @@ describe("Migrations (schema v1)", () => {
   });
 
   test("tasks store has status, project, scheduledDate and sortOrder indexes", async () => {
-    const db = await openDb("takt-test-indexes", Migrations.currentVersion, Migrations.migrations);
+    const db = await openDb("yatl-test-indexes", Migrations.currentVersion, Migrations.migrations);
     try {
       assert.deepEqual(
         Array.from(db.transaction("tasks").objectStore("tasks").indexNames).sort(),
@@ -48,7 +48,7 @@ describe("Migrations (schema v1)", () => {
   });
 
   test("opening records the schema version in metadata", async () => {
-    const db = await freshDb("takt-test-metadata");
+    const db = await freshDb("yatl-test-metadata");
     try {
       const rows = await getAll(db, Migrations.Stores.metadata);
       const record = rows.find((r) => r.key === "schemaVersion");
@@ -79,7 +79,7 @@ describe("Task persistence (vertical slice)", () => {
   });
 
   test("create -> persist -> retrieve returns an identical task", async () => {
-    const db = await freshDb("takt-test-crud");
+    const db = await freshDb("yatl-test-crud");
     try {
       assert.ok(isOk(await Storage.saveTask(db, fullTask)));
       const fetched = unwrap(await Storage.getTask(db, "slice-1"));
@@ -91,11 +91,11 @@ describe("Task persistence (vertical slice)", () => {
 
   test("reload (new connection) still retrieves the task", async () => {
     // Simulates an application refresh: close the connection and open a new one.
-    const db1 = await freshDb("takt-test-reload");
+    const db1 = await freshDb("yatl-test-reload");
     assert.ok(isOk(await Storage.saveTask(db1, fullTask)));
     Storage.closeDatabase(db1);
 
-    const db2 = await freshDb("takt-test-reload");
+    const db2 = await freshDb("yatl-test-reload");
     try {
       const fetched = unwrap(await Storage.getTask(db2, "slice-1"));
       assert.deepEqual(fetched, fullTask);
@@ -105,7 +105,7 @@ describe("Task persistence (vertical slice)", () => {
   });
 
   test("listTasks returns all persisted tasks", async () => {
-    const db = await freshDb("takt-test-list");
+    const db = await freshDb("yatl-test-list");
     try {
       assert.ok(isOk(await Storage.saveTask(db, fullTask)));
       assert.ok(
@@ -128,7 +128,7 @@ describe("Task persistence (vertical slice)", () => {
   });
 
   test("update (overwrite same id) then delete round trip", async () => {
-    const db = await freshDb("takt-test-update-delete");
+    const db = await freshDb("yatl-test-update-delete");
     try {
       assert.ok(isOk(await Storage.saveTask(db, fullTask)));
       const updated = { ...fullTask, title: "Updated title", updatedAt: 9999 };
@@ -147,7 +147,7 @@ describe("Task persistence (vertical slice)", () => {
   });
 
   test("getTask on an unknown id returns None, not an error", async () => {
-    const db = await freshDb("takt-test-missing");
+    const db = await freshDb("yatl-test-missing");
     try {
       assert.equal(unwrap(await Storage.getTask(db, "does-not-exist")), undefined);
     } finally {
@@ -158,7 +158,7 @@ describe("Task persistence (vertical slice)", () => {
 
 describe("Persistence error handling", () => {
   test("corrupt records surface as explicit errors instead of silent data loss", async () => {
-    const db = await freshDb("takt-test-corrupt");
+    const db = await freshDb("yatl-test-corrupt");
     try {
       // A record missing required fields (title, status, ...).
       await put(db, Migrations.Stores.tasks, { id: "corrupt-1", tags: [] });
@@ -182,7 +182,7 @@ describe("Persistence error handling", () => {
 
 describe("Transaction atomicity", () => {
   test("a failed operation aborts the whole transaction (no partial writes)", async () => {
-    const db = await freshDb("takt-test-atomic");
+    const db = await freshDb("yatl-test-atomic");
     try {
       await assert.rejects(
         runTransaction(db, [Migrations.Stores.tasks], "readwrite", async (ops) => {
@@ -200,7 +200,7 @@ describe("Transaction atomicity", () => {
   });
 
   test("a successful transaction commits and resolves with the callback result", async () => {
-    const db = await freshDb("takt-test-atomic-ok");
+    const db = await freshDb("yatl-test-atomic-ok");
     try {
       const result = await runTransaction(db, [Migrations.Stores.tasks], "readwrite", async (ops) => {
         await ops.put(Migrations.Stores.tasks, { id: "ok-1", title: "first" });

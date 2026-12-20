@@ -99,7 +99,7 @@ function ReviewView(props) {
             type: "button",
             onClick: param => {
               let md = ExportImport.exportReviewMarkdown(review, appState.tasks);
-              Browser.downloadText(`takt-review-` + DateOnly.toString(review.weekStart) + `.md`, "text/markdown;charset=utf-8", md);
+              Browser.downloadText(`yatl-review-` + DateOnly.toString(review.weekStart) + `.md`, "text/markdown;charset=utf-8", md);
             }
           })
         ],

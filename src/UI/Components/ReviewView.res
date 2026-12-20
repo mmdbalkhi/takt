@@ -84,7 +84,7 @@ let make = (
         onClick={_ => {
           let md = ExportImport.exportReviewMarkdown(review, ~tasks=appState.tasks)
           Browser.downloadText(
-            `takt-review-${DateOnly.toString(review.weekStart)}.md`,
+            `yatl-review-${DateOnly.toString(review.weekStart)}.md`,
             "text/markdown;charset=utf-8",
             md,
           )

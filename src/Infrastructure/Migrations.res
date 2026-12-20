@@ -1,6 +1,6 @@
 // Versioned IndexedDB schema definitions and migration runner.
 
-let dbName = "takt"
+let dbName = "yatl"
 let currentVersion = 1
 
 module Stores = {

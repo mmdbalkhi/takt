@@ -178,7 +178,7 @@ function TaskDagView(props) {
                   d: "M0,1 L7,4 L0,7 Z",
                   fill: "var(--svg-text-muted)"
                 }),
-                id: "takt-task-arrow",
+                id: "yatl-task-arrow",
                 markerHeight: "8",
                 markerWidth: "8",
                 orient: "auto",
@@ -190,7 +190,7 @@ function TaskDagView(props) {
                   d: "M0,1 L7,4 L0,7 Z",
                   fill: "var(--accent)"
                 }),
-                id: "takt-crit-arrow",
+                id: "yatl-crit-arrow",
                 markerHeight: "8",
                 markerWidth: "8",
                 orient: "auto",
@@ -221,7 +221,7 @@ function TaskDagView(props) {
                 JsxRuntime.jsx("path", {
                   d: pathD,
                   fill: "none",
-                  markerEnd: isCrit ? "url(#takt-crit-arrow)" : "url(#takt-task-arrow)",
+                  markerEnd: isCrit ? "url(#yatl-crit-arrow)" : "url(#yatl-task-arrow)",
                   stroke: isCrit ? "var(--accent)" : "var(--svg-edge)",
                   strokeWidth: isCrit ? "2.5" : "1.5"
                 }),

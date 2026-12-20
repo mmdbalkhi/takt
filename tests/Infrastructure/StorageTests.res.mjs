@@ -36,7 +36,7 @@ function assertTrue(name, cond, detail) {
 }
 
 async function run() {
-  let dbName = "takt_test_suite";
+  let dbName = "yatl_test_suite";
   await IndexedDB.deleteDatabase(dbName);
   let e = await Storage.openStore(dbName);
   if (e.TAG === "Ok") {
@@ -230,7 +230,7 @@ async function run() {
                               } else {
                                 assertTrue("Full backup round-trip", false, payload$1._0);
                               }
-                              assertTrue("Legacy backup without projects array imports cleanly", Stdlib_Result.isOk(ExportImport.parseImportJson(`{"app":"takt","schemaVersion":1,"exportedAt":1700000000000,"tasks":[],"activityEvents":[]}`)), "expected Ok for legacy backup");
+                              assertTrue("Legacy backup without projects array imports cleanly", Stdlib_Result.isOk(ExportImport.parseImportJson(`{"app":"yatl","schemaVersion":1,"exportedAt":1700000000000,"tasks":[],"activityEvents":[]}`)), "expected Ok for legacy backup");
                               let init = tAMut.task;
                               let danglingTask_id = init.id;
                               let danglingTask_title = init.title;
@@ -335,7 +335,7 @@ async function run() {
       assertTrue("Plan create task", false, Types.domainErrorToString(e$1._0));
     }
   } else {
-    assertTrue("Open IndexedDB takt_test_suite", false, Storage.storageErrorToString(e._0));
+    assertTrue("Open IndexedDB yatl_test_suite", false, Storage.storageErrorToString(e._0));
   }
   let e$14 = await Storage.openStore(dbName);
   if (e$14.TAG === "Ok") {
@@ -426,7 +426,7 @@ async function run() {
                 } else {
                   assertTrue("Full M3 backup parses cleanly", false, msg$1._0);
                 }
-                assertTrue("Legacy backup without plans/dependencies imports cleanly", Stdlib_Result.isOk(ExportImport.parseImportJson(`{"app":"takt","schemaVersion":1,"exportedAt":1700000000000,"projects":[],"tasks":[],"activityEvents":[]}`)), "expected Ok");
+                assertTrue("Legacy backup without plans/dependencies imports cleanly", Stdlib_Result.isOk(ExportImport.parseImportJson(`{"app":"yatl","schemaVersion":1,"exportedAt":1700000000000,"projects":[],"tasks":[],"activityEvents":[]}`)), "expected Ok");
                 let cyclicDeps = [
                   {
                     id: "m3-a->m3-b",
@@ -507,7 +507,7 @@ async function run() {
   } else {
     assertTrue("Reopen DB for Milestone 3 tests", false, Storage.storageErrorToString(e$14._0));
   }
-  let dbM4 = "takt_test_suite_m4";
+  let dbM4 = "yatl_test_suite_m4";
   await IndexedDB.deleteDatabase(dbM4);
   let e$21 = await Storage.openStore(dbM4);
   if (e$21.TAG === "Ok") {
@@ -609,7 +609,7 @@ async function run() {
               } else {
                 assertTrue("Full M4 backup parses cleanly", false, msg$2._0);
               }
-              assertTrue("Legacy backup without workSessions imports cleanly", Stdlib_Result.isOk(ExportImport.parseImportJson(`{"app":"takt","schemaVersion":1,"exportedAt":1700000000000,"projects":[],"tasks":[],"plans":[],"dependencies":[],"activityEvents":[]}`)), "expected Ok");
+              assertTrue("Legacy backup without workSessions imports cleanly", Stdlib_Result.isOk(ExportImport.parseImportJson(`{"app":"yatl","schemaVersion":1,"exportedAt":1700000000000,"projects":[],"tasks":[],"plans":[],"dependencies":[],"activityEvents":[]}`)), "expected Ok");
               let badWs = [{
                   id: "ws-dangling",
                   taskId: "missing",
@@ -671,7 +671,7 @@ async function run() {
   } else {
     assertTrue("Open isolated M4 database", false, Storage.storageErrorToString(e$21._0));
   }
-  let dbP5 = "takt_test_suite_p5";
+  let dbP5 = "yatl_test_suite_p5";
   await IndexedDB.deleteDatabase(dbP5);
   let e$29 = await Storage.openStore(dbP5);
   if (e$29.TAG === "Ok") {
@@ -730,7 +730,7 @@ async function run() {
   } else {
     assertTrue("Open isolated P5 database", false, Storage.storageErrorToString(e$29._0));
   }
-  let dbP6 = "takt_test_suite_p6";
+  let dbP6 = "yatl_test_suite_p6";
   await IndexedDB.deleteDatabase(dbP6);
   let e$33 = await Storage.openStore(dbP6);
   if (e$33.TAG === "Ok") {

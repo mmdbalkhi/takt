@@ -1,4 +1,4 @@
-// Validated JSON backup export and import for Takt (projects, tasks, plans, dependencies, activityEvents).
+// Validated JSON backup export and import for yatl (projects, tasks, plans, dependencies, activityEvents).
 
 open Types
 
@@ -29,7 +29,7 @@ let exportJson = (
   ~now: timestamp,
 ): string => {
   let entries = [
-    ("app", JSON.Encode.string("takt")),
+    ("app", JSON.Encode.string("yatl")),
     ("schemaVersion", JSON.Encode.float(Int.toFloat(Migrations.currentVersion))),
     ("exportedAt", JSON.Encode.float(now)),
     ("projects", JSON.Encode.array(projects->Array.map(Codecs.encodeProject))),
@@ -109,8 +109,8 @@ let parseImportJson = (raw: string): result<backupPayload, string> => {
       | (Error(e), _, _, _, _) => Error(e)
       | (_, Error(e), _, _, _) => Error(e)
       | (_, _, Error(e), _, _) => Error(e)
-      | (Ok(other), _, _, _, _) if other != "takt" =>
-        Error(`Expected app "takt", got "${other}".`)
+      | (Ok(other), _, _, _, _) if other != "yatl" =>
+        Error(`Expected app "yatl", got "${other}".`)
       | (_, _, _, None, _) => Error("Backup is missing required \"tasks\" array.")
       | (_, _, _, _, None) => Error("Backup is missing required \"activityEvents\" array.")
       | (Ok(_), Ok(schemaVersion), Ok(exportedAt), Some(tasksJson), Some(eventsJson)) =>
@@ -241,7 +241,7 @@ let exportReviewMarkdown = (review: Queries.weeklyReview, ~tasks: array<task>): 
   let taskTitleById = Map.make()
   tasks->Array.forEach(t => Map.set(taskTitleById, t.id, t.title))
   let lines = [
-    `# Takt Weekly Review (${DateOnly.toString(review.weekStart)} to ${DateOnly.toString(review.weekEnd)})`,
+    `# yatl Weekly Review (${DateOnly.toString(review.weekStart)} to ${DateOnly.toString(review.weekEnd)})`,
     "",
     `- Completed tasks: ${Int.toString(Array.length(review.completedTasks))}`,
     `- Scheduled tasks: ${Int.toString(Array.length(review.scheduledTasks))}`,

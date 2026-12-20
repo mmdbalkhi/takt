@@ -1,41 +1,71 @@
-* Takt: Local-First Task & Project Scheduler
+* YATL: Yet Another Task List. But this time, actually use it.
 
 ** Overview
-Takt is a personal, offline-first task and project scheduling
-application.  It runs entirely in the browser using [[https://rescript-lang.org][ReScript]], React,
-and IndexedDB.  no backend, no authentication, no data leaves your
-machine.
+YATL (Yet Another Task List) is a personal, offline-first application
+for task management, planning, and project scheduling. \\
+It runs entirely in your browser, built with [[https://rescript-lang.org][ReScript]] and React, with
+IndexedDB providing local persistence. \\
+No backend. No accounts. No authentication. Your data stays on your
+device.
 
-** What is this?
-A lit guide for planning your day, week, or project.
-- Supports *[[https://en.wikipedia.org/wiki/Gregorian_calendar][Gregorian]]* and *[[https://en.wikipedia.org/wiki/Jalali_calendar][Jalali]] (Solar Hijri / Persian)* calendar
-- DAG-based task dependencies with lag days
-- Themeable UI (light/dark colour schemes, based on [[https://github.com/mmdbalkhi/persian-landscapes][persian-landscapes]] theme)
-- Persistent local storage via IndexedDB
-- Incremental scheduling with conflict detection
+** Features
+
+- *Multiple calendars*: Gregorian and [[https://en.wikipedia.org/wiki/Jalali_calendar][Jalali (Solar Hijri / Persian)]]
+  calendar support.
+- *Task dependencies*: DAG-based dependency management with configurable
+  lag days.
+- *Incremental scheduling*: Update schedules without unnecessarily
+  rebuilding everything.
+- *Conflict detection*: Identify scheduling conflicts and
+  dependency-related constraints.
+- *Persistent storage*: Local data persistence using IndexedDB.
+- *Theming*: Customizable light and dark colour schemes, based on
+  [[https://github.com/mmdbalkhi/persian-landscapes][persian-landscapes]].
+
+** Design Principles
+
+- *Local-first*: No server-side dependencies or mandatory accounts.
+- *Offline-first*: Your tasks and schedules remain available without a
+  network connection.
+- *Minimalism*: Focus on planning and getting things done, rather than
+  turning productivity into another project.
+- *Explicit scheduling*: Tasks, dependencies, and scheduling constraints
+  should be represented clearly.
 
 ** Tech Stack
-- *ReScript 12.3.1*: compiled to ES modules in-source
-- *React 19*: with ~@rescript/react~
-- *IndexedDB*: local persistence (~takt~ database)
-- *Custom CSS*: no Tailwind utility sprawl
-- *Vite*: dev server and production build
 
-** License
-This project is released under the *[[./LICENSE][MIT License]]*
-
-** How I built this
-I used [[https://ai.google.dev/][Google Gemini]] free plan to
-vibe-code this application.
+- *ReScript 12.3.1*: Application logic, compiled to JavaScript ES
+  modules.
+- *React 19*: UI, using ~@rescript/react~.
+- *IndexedDB*: Client-side persistence (~yatl~ database).
+- *Custom CSS*: No utility-framework sprawl.
+- *Vite*: Development server and production builds.
 
 ** Quick Start
+
 #+begin_src bash
-# 1. Install dependencies
+# Install dependencies
 npm install
 
-# 2. Run locally
+# Start the development server
 npm run dev
 #+end_src
+
+** Data & Privacy
+
+YATL stores its application data locally in your browser using
+IndexedDB.
+
+There is no application backend, account system, or server-side data
+storage.
+
+Keep in mind that browser-local data is tied to the browser profile
+and device. Clearing browser data or losing the device may result in
+data loss.
+
+** How I Built This
+YATL was developed with help from [[https://ai.google.dev/][Google Gemini]] (free plan), using an
+AI-assisted / vibe-coding workflow.
 
 ** See Also
 - [[https://github.com/kmicinski/scischedule][SciSchedule]]

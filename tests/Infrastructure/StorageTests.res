@@ -15,13 +15,13 @@ let assertTrue = (name: string, cond: bool, detail: string) =>
   }
 
 let run = async () => {
-  let dbName = "takt_test_suite"
+  let dbName = "yatl_test_suite"
   let _ = await IndexedDB.deleteDatabase(dbName)
 
   // 1. Open database & verify schema version metadata
   switch await Storage.openStore(~dbName) {
   | Error(e) =>
-    assertTrue("Open IndexedDB takt_test_suite", false, Storage.storageErrorToString(e))
+    assertTrue("Open IndexedDB yatl_test_suite", false, Storage.storageErrorToString(e))
   | Ok(store1) =>
     switch await Storage.getSchemaVersion(store1) {
     | Ok(Some(v)) =>
@@ -265,7 +265,7 @@ let run = async () => {
                             }
 
                             // Legacy backup omitting "projects" stays importable
-                            let legacyJson = `{"app":"takt","schemaVersion":1,"exportedAt":1700000000000,"tasks":[],"activityEvents":[]}`
+                            let legacyJson = `{"app":"yatl","schemaVersion":1,"exportedAt":1700000000000,"tasks":[],"activityEvents":[]}`
                             assertTrue(
                               "Legacy backup without projects array imports cleanly",
                               Result.isOk(ExportImport.parseImportJson(legacyJson)),
@@ -476,7 +476,7 @@ let run = async () => {
             }
 
             // Legacy backup omitting plans & dependencies imports cleanly
-            let legacyM3 = `{"app":"takt","schemaVersion":1,"exportedAt":1700000000000,"projects":[],"tasks":[],"activityEvents":[]}`
+            let legacyM3 = `{"app":"yatl","schemaVersion":1,"exportedAt":1700000000000,"projects":[],"tasks":[],"activityEvents":[]}`
             assertTrue(
               "Legacy backup without plans/dependencies imports cleanly",
               Result.isOk(ExportImport.parseImportJson(legacyM3)),
@@ -568,7 +568,7 @@ let run = async () => {
   }
 
   // 8. Milestone 4: Atomic plan activation, work sessions CRUD, cleanup on task delete, replaceFullWorkspace & validation
-  let dbM4 = "takt_test_suite_m4"
+  let dbM4 = "yatl_test_suite_m4"
   let _ = await IndexedDB.deleteDatabase(dbM4)
   switch await Storage.openStore(~dbName=dbM4) {
   | Error(e) => assertTrue("Open isolated M4 database", false, Storage.storageErrorToString(e))
@@ -694,7 +694,7 @@ let run = async () => {
                 assertTrue("replaceFullWorkspace succeeds atomically", Result.isOk(repRes), "replaceFullWorkspace failed")
               }
 
-              let legacyNoWs = `{"app":"takt","schemaVersion":1,"exportedAt":1700000000000,"projects":[],"tasks":[],"plans":[],"dependencies":[],"activityEvents":[]}`
+              let legacyNoWs = `{"app":"yatl","schemaVersion":1,"exportedAt":1700000000000,"projects":[],"tasks":[],"plans":[],"dependencies":[],"activityEvents":[]}`
               assertTrue(
                 "Legacy backup without workSessions imports cleanly",
                 Result.isOk(ExportImport.parseImportJson(legacyNoWs)),
@@ -763,7 +763,7 @@ let run = async () => {
     }
   }
   // 9. Phase 5: Cloned Draft plan persistence & SampleWorkspace full IndexedDB round-trip
-  let dbP5 = "takt_test_suite_p5"
+  let dbP5 = "yatl_test_suite_p5"
   let _ = await IndexedDB.deleteDatabase(dbP5)
   switch await Storage.openStore(~dbName=dbP5) {
   | Error(e) => assertTrue("Open isolated P5 database", false, Storage.storageErrorToString(e))
@@ -834,7 +834,7 @@ let run = async () => {
     }
   }
   // 10. Phase 6: focusTimer, savedViews, checklist/recurrence persistence & atomic cascade shift
-  let dbP6 = "takt_test_suite_p6"
+  let dbP6 = "yatl_test_suite_p6"
   let _ = await IndexedDB.deleteDatabase(dbP6)
   switch await Storage.openStore(~dbName=dbP6) {
   | Error(e) => assertTrue("Open isolated P6 database", false, Storage.storageErrorToString(e))

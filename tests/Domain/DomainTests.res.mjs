@@ -825,7 +825,7 @@ function run() {
   let sampleWeekStart = Scheduling.weekStartForDate(sampleToday);
   let sampleReview = Queries.buildWeeklyReview(sampleState, sampleWeekStart);
   let md = ExportImport.exportReviewMarkdown(sampleReview, sampleState_tasks);
-  assertTrue("exportReviewMarkdown includes week header, plan deviation, and session minutes", md.includes(`# Takt Weekly Review (` + DateOnly.toString(sampleWeekStart)) && md.includes("v1.0 Launch Checklist") && md.includes("75 minutes"), "markdown export missing expected sections");
+  assertTrue("exportReviewMarkdown includes week header, plan deviation, and session minutes", md.includes(`# yatl Weekly Review (` + DateOnly.toString(sampleWeekStart)) && md.includes("v1.0 Launch Checklist") && md.includes("75 minutes"), "markdown export missing expected sections");
   let jan31 = unwrapDate("2026-01-31");
   let dec15 = unwrapDate("2026-12-15");
   assertTrue("advanceByRecurrence handles Daily, Weekly, Monthly end-of-month clamping, and Dec->Jan rollover", DateOnly.toString(Task.advanceByRecurrence(jan31, "Daily")) === "2026-02-01" && DateOnly.toString(Task.advanceByRecurrence(jan31, "Weekly")) === "2026-02-07" && DateOnly.toString(Task.advanceByRecurrence(jan31, "Monthly")) === "2026-02-28" && DateOnly.toString(Task.advanceByRecurrence(dec15, "Monthly")) === "2027-01-15", "recurrence advancement mismatch");
@@ -1145,7 +1145,7 @@ function run() {
   } else {
     failTest("ExportImport expanded backup round-trip", msg$2._0);
   }
-  let msg$3 = ExportImport.parseImportJson(`{"app":"takt","schemaVersion":1,"exportedAt":1000,"tasks":[],"activityEvents":[]}`);
+  let msg$3 = ExportImport.parseImportJson(`{"app":"yatl","schemaVersion":1,"exportedAt":1000,"tasks":[],"activityEvents":[]}`);
   if (msg$3.TAG === "Ok") {
     let payload$1 = msg$3._0;
     assertTrue("Legacy backup omitting savedViews, theme, and calendarSystem imports cleanly", payload$1.savedViews.length === 0 && Stdlib_Option.isNone(payload$1.theme) && Stdlib_Option.isNone(payload$1.calendarSystem), "legacy backup defaults mismatch");

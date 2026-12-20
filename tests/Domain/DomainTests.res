@@ -918,7 +918,7 @@ let run = () => {
   let md = ExportImport.exportReviewMarkdown(sampleReview, ~tasks=sampleState.tasks)
   assertTrue(
     "exportReviewMarkdown includes week header, plan deviation, and session minutes",
-    String.includes(md, `# Takt Weekly Review (${DateOnly.toString(sampleWeekStart)}`) &&
+    String.includes(md, `# yatl Weekly Review (${DateOnly.toString(sampleWeekStart)}`) &&
     String.includes(md, "v1.0 Launch Checklist") &&
     String.includes(md, "75 minutes"),
     "markdown export missing expected sections",
@@ -1178,7 +1178,7 @@ let run = () => {
     )
   }
 
-  let legacyBackup = `{"app":"takt","schemaVersion":1,"exportedAt":1000,"tasks":[],"activityEvents":[]}`
+  let legacyBackup = `{"app":"yatl","schemaVersion":1,"exportedAt":1000,"tasks":[],"activityEvents":[]}`
   switch ExportImport.parseImportJson(legacyBackup) {
   | Error(msg) => failTest("ExportImport legacy backup compatibility", msg)
   | Ok(payload) =>

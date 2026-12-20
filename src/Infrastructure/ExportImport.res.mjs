@@ -23,7 +23,7 @@ function exportJson(projectsOpt, tasks, plansOpt, dependenciesOpt, workSessionsO
   let entries = [
     [
       "app",
-      "takt"
+      "yatl"
     ],
     [
       "schemaVersion",
@@ -185,10 +185,10 @@ function parseImportJson(raw) {
     };
   }
   let other = appRes._0;
-  if (other !== "takt") {
+  if (other !== "yatl") {
     return {
       TAG: "Error",
-      _0: `Expected app "takt", got "` + other + `".`
+      _0: `Expected app "yatl", got "` + other + `".`
     };
   }
   if (match === undefined) {
@@ -366,7 +366,7 @@ function exportReviewMarkdown(review, tasks) {
     taskTitleById.set(t.id, t.title);
   });
   let lines = [
-    `# Takt Weekly Review (` + DateOnly.toString(review.weekStart) + ` to ` + DateOnly.toString(review.weekEnd) + `)`,
+    `# yatl Weekly Review (` + DateOnly.toString(review.weekStart) + ` to ` + DateOnly.toString(review.weekEnd) + `)`,
     "",
     `- Completed tasks: ` + review.completedTasks.length.toString(),
     `- Scheduled tasks: ` + review.scheduledTasks.length.toString(),
