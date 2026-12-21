@@ -11,7 +11,6 @@
 
 open SyncTypes
 open SyncCausality
-open SyncProvider
 
 type providerSyncOutcome = {
   providerId: string,
@@ -29,7 +28,7 @@ type providerSyncFailure = {
 
 type t = {
   engine: SyncEngine.t,
-  providers: Map.t<string, adapter>,
+  providers: Map.t<string, SyncProvider.adapter>,
 }
 
 let create = (engine: SyncEngine.t): t => {
@@ -37,7 +36,7 @@ let create = (engine: SyncEngine.t): t => {
   providers: Map.make(),
 }
 
-let registerProvider = (coord: t, adapter: adapter): unit =>
+let registerProvider = (coord: t, adapter: SyncProvider.adapter): unit =>
   Map.set(coord.providers, adapter.id, adapter)
 
 let unregisterProvider = (coord: t, ~providerId: string): unit =>
@@ -72,9 +71,9 @@ let mergeBatchReports = (a: SyncEngine.batchReport, b: SyncEngine.batchReport): 
 
 // Compute which remote batches could contain operations missing locally.
 let selectMissingBatches = (
-  ~remoteBatches: array<remoteBatchRef>,
+  ~remoteBatches: array<SyncProvider.remoteBatchRef>,
   ~localContiguous: versionVector,
-): array<remoteBatchRef> => {
+): array<SyncProvider.remoteBatchRef> => {
   let missing = remoteBatches->Array.filter(b => {
     let localSeq = VersionVector.get(localContiguous, b.deviceId)
     b.toSequence > localSeq
@@ -93,7 +92,7 @@ let buildPendingBatches = (
   ~remoteObserved: versionVector,
   ~maxBatchOps: int,
   ~now: Types.timestamp,
-): result<(array<(remoteBatchRef, opaqueBlob)>, int), string> => {
+): result<(array<(SyncProvider.remoteBatchRef, SyncProvider.opaqueBlob)>, int), string> => {
   let safeMax = maxBatchOps < 1 ? 1 : maxBatchOps
   let byDevice: Map.t<string, array<journalOperation>> = Map.make()
 
@@ -123,7 +122,7 @@ let buildPendingBatches = (
       while i.contents < Array.length(ops) && Option.isNone(errRef.contents) {
         let slice = ops->Array.slice(~start=i.contents, ~end=i.contents + safeMax)
         let devId = (slice->Array.getUnsafe(0)).deviceId
-        switch encodeOperationBatch(~deviceId=devId, ~ops=slice, ~now) {
+        switch SyncProvider.encodeOperationBatch(~deviceId=devId, ~ops=slice, ~now) {
         | Error(msg) => errRef := Some(msg)
         | Ok(pair) =>
           Array.push(out, pair)
@@ -141,9 +140,9 @@ let buildPendingBatches = (
 }
 
 let mergeBatchRefs = (
-  existing: array<remoteBatchRef>,
-  added: array<remoteBatchRef>,
-): array<remoteBatchRef> => {
+  existing: array<SyncProvider.remoteBatchRef>,
+  added: array<SyncProvider.remoteBatchRef>,
+): array<SyncProvider.remoteBatchRef> => {
   let seen = Set.make()
   let out = []
   existing->Array.forEach(b => {
@@ -183,7 +182,7 @@ let syncProvider = async (
     let pushedBatches = ref(0)
     let pushedOperations = ref(0)
     let totalReport = ref(emptyBatchReport())
-    let uploadedRefs: Map.t<string, remoteBatchRef> = Map.make()
+    let uploadedRefs: Map.t<string, SyncProvider.remoteBatchRef> = Map.make()
 
     let syncResult = await SyncEngine.runProviderSync(
       coord.engine,
@@ -198,7 +197,7 @@ let syncProvider = async (
 
           // 1. Pull remote manifest
           switch await adapter.pullManifest() {
-          | Error(err) => finalResult := Some(Error(providerErrorToMessage(err)))
+          | Error(err) => finalResult := Some(Error(SyncProvider.providerErrorToMessage(err)))
           | Ok(manifestEnvOpt) =>
             let remoteManifest = manifestEnvOpt->Option.map(env => env.manifest)
             let remoteEtag = manifestEnvOpt->Option.flatMap(env => env.etag)
@@ -221,10 +220,10 @@ let syncProvider = async (
               if Option.isNone(pullErr.contents) {
                 let batchRef = missingBatches->Array.getUnsafe(i)
                 switch await adapter.pullBatch(batchRef) {
-                | Error(err) => pullErr := Some(providerErrorToMessage(err))
+                | Error(err) => pullErr := Some(SyncProvider.providerErrorToMessage(err))
                 | Ok(blob) =>
-                  switch decodeOperationBatchRaw(blob) {
-                  | Error(err) => pullErr := Some(providerErrorToMessage(err))
+                  switch SyncProvider.decodeOperationBatchRaw(blob) {
+                  | Error(err) => pullErr := Some(SyncProvider.providerErrorToMessage(err))
                   | Ok(rawOps) =>
                     let r = await SyncEngine.ingestRawJsonBatch(coord.engine, rawOps, ~now)
                     totalReport := mergeBatchReports(totalReport.contents, r)
@@ -258,7 +257,7 @@ let syncProvider = async (
                         Array.push(newBatchRefs, batchRef)
                       } else {
                         switch await adapter.pushBatch(batchRef, blob) {
-                        | Error(err) => pushErr := Some(providerErrorToMessage(err))
+                        | Error(err) => pushErr := Some(SyncProvider.providerErrorToMessage(err))
                         | Ok(res) =>
                           Map.set(uploadedRefs, res.batchRef.batchId, res.batchRef)
                           Array.push(newBatchRefs, res.batchRef)
@@ -291,7 +290,7 @@ let syncProvider = async (
                       | Some(m) => m.revision + 1
                       | None => 1
                       }
-                      let mergedManifest: manifest = {
+                      let mergedManifest: SyncProvider.manifest = {
                         protocolVersion: currentProtocolVersion,
                         schemaVersion: currentSyncSchemaVersion,
                         revision: nextRevision,
@@ -301,7 +300,7 @@ let syncProvider = async (
                         latestSnapshot: remoteManifest->Option.flatMap(m => m.latestSnapshot),
                         encryptionKeyId: remoteManifest->Option.flatMap(m => m.encryptionKeyId),
                       }
-                      let write: conditionalWrite<manifest> = {
+                      let write: SyncProvider.conditionalWrite<SyncProvider.manifest> = {
                         payload: mergedManifest,
                         expectedRevision: remoteManifest->Option.map(m => m.revision),
                         ifMatchEtag: remoteEtag,
@@ -309,11 +308,11 @@ let syncProvider = async (
                       switch await adapter.pushManifest(write) {
                       | Ok(pushedEnv) =>
                         finalResult := Some(Ok((ackVector, pushedEnv.etag)))
-                      | Error(PreconditionFailed(_)) if attempt.contents <= maxManifestRetries =>
+                      | Error(SyncProvider.PreconditionFailed(_)) if attempt.contents <= maxManifestRetries =>
                         // Concurrent manifest edit: loop to re-pull, merge, and retry!
                         ()
                       | Error(err) =>
-                        finalResult := Some(Error(providerErrorToMessage(err)))
+                        finalResult := Some(Error(SyncProvider.providerErrorToMessage(err)))
                       }
                     }
                   }

@@ -3,7 +3,6 @@
 
 open SyncTypes
 open SyncCausality
-open SyncProvider
 
 let passed = ref(0)
 let failed = ref(0)
@@ -212,7 +211,7 @@ let makeCfg = (
   conditionalUpdateFallback: fallback,
 }
 
-let makeManifest = (~revision: int): manifest => {
+let makeManifest = (~revision: int): SyncProvider.manifest => {
   protocolVersion: currentProtocolVersion,
   schemaVersion: currentSyncSchemaVersion,
   revision,
@@ -321,7 +320,7 @@ let run = async () => {
         ifMatchEtag: Some(etag),
       },
     )
-  | None => Error(NetworkError("missing ETag after create"))
+  | None => Error(SyncProvider.NetworkError("missing ETag after create"))
   }
   let condStale = switch condEtag {
   | Some(etag) =>
@@ -333,7 +332,7 @@ let run = async () => {
         ifMatchEtag: Some(etag),
       },
     )
-  | None => Error(NetworkError("missing ETag after create"))
+  | None => Error(SyncProvider.NetworkError("missing ETag after create"))
   }
   let condAfterStale = await WebDAVProvider.pullManifest(davCond)
   let condUsedIfNoneMatch = srvCond.requests->Array.some(r =>
@@ -347,7 +346,7 @@ let run = async () => {
   assertTrue(
     "Manifest discovery returns None then Some; If-None-Match create and If-Match update succeed while stale ETag conflicts",
     switch (condEmpty, condCreate, condUpdate, condStale, condAfterStale) {
-    | (Ok(None), Ok(_), Ok(_), Error(PreconditionFailed(_)), Ok(Some(env))) =>
+    | (Ok(None), Ok(_), Ok(_), Error(SyncProvider.PreconditionFailed(_)), Ok(Some(env))) =>
       condRevAfterCreate == 1 &&
       env.manifest.revision == 2 &&
       condUsedIfNoneMatch &&
@@ -401,11 +400,11 @@ let run = async () => {
       rejectFinal,
     ) {
     | (
-        Error(PreconditionFailed(_)),
+        Error(SyncProvider.PreconditionFailed(_)),
         Ok(_),
-        Error(PreconditionFailed(_)),
+        Error(SyncProvider.PreconditionFailed(_)),
         Ok(_),
-        Error(PreconditionFailed(_)),
+        Error(SyncProvider.PreconditionFailed(_)),
         Ok(Some(env)),
       ) =>
       env.manifest.revision == 2
@@ -414,7 +413,7 @@ let run = async () => {
     "unsupported conditional header fallback mismatch",
   )
 
-  let rejectBatchRef: remoteBatchRef = {
+  let rejectBatchRef: SyncProvider.remoteBatchRef = {
     batchId: "batch-reject-test",
     deviceId: DeviceId.fromString(devAUuid)->Result.getOrThrow,
     fromSequence: 1,
@@ -433,15 +432,15 @@ let run = async () => {
     "Unsupported conditional batch upload fails explicitly without writing the immutable batch",
     Option.isNone(Map.get(srvReject.files, rejectBatchPath)) &&
     switch rejectBatchPush {
-    | Error(ConditionalWriteUnsupported(_)) => true
+    | Error(SyncProvider.ConditionalWriteUnsupported(_)) => true
     | _ => false
     },
     "unsupported conditional batch upload mismatch",
   )
 
   // 1e. Manifest IDs are path segments: reject traversal before building URLs
-  let unsafeBatchRef: remoteBatchRef = {...rejectBatchRef, batchId: "../escape"}
-  let unsafeSnapshotRef: remoteSnapshotRef = {
+  let unsafeBatchRef: SyncProvider.remoteBatchRef = {...rejectBatchRef, batchId: "../escape"}
+  let unsafeSnapshotRef: SyncProvider.remoteSnapshotRef = {
     snapshotId: "../escape",
     coveredVector: VersionVector.empty(),
     schemaVersion: currentSyncSchemaVersion,
@@ -452,10 +451,10 @@ let run = async () => {
   let unsafePull = await WebDAVProvider.pullBatch(davCond, ~batchRef=unsafeBatchRef)
   assertTrue(
     "Unsafe manifest IDs are rejected before any WebDAV path is built",
-    Result.isError(decodeBatchRef(encodeBatchRef(unsafeBatchRef))) &&
-    Result.isError(decodeSnapshotRef(encodeSnapshotRef(unsafeSnapshotRef))) &&
+    Result.isError(SyncProvider.decodeBatchRef(SyncProvider.encodeBatchRef(unsafeBatchRef))) &&
+    Result.isError(SyncProvider.decodeSnapshotRef(SyncProvider.encodeSnapshotRef(unsafeSnapshotRef))) &&
     switch unsafePull {
-    | Error(CorruptPayload(_)) => true
+    | Error(SyncProvider.CorruptPayload(_)) => true
     | _ => false
     },
     "unsafe path segment was not rejected",
@@ -468,7 +467,7 @@ let run = async () => {
     ~transport=makeTransport(srvSnap),
   )->Result.getOrThrow
   let snapBlob = "snapshot-bytes-v1"
-  let snapRef: remoteSnapshotRef = {
+  let snapRef: SyncProvider.remoteSnapshotRef = {
     snapshotId: "snap-1",
     coveredVector: VersionVector.empty(),
     schemaVersion: currentSyncSchemaVersion,
@@ -497,7 +496,7 @@ let run = async () => {
     | Error(_) => false
     } &&
     switch snapPushCorrupt {
-    | Error(CorruptPayload(_)) => true
+    | Error(SyncProvider.CorruptPayload(_)) => true
     | _ => false
     } &&
     snapStillCorrupt,
@@ -548,17 +547,17 @@ let run = async () => {
 
   // 1g. Immutable operation batch codec (deterministic, round-trips, validates inputs)
   let allOpsA = (await SyncStorage.loadAllOperations(sA))->Result.getOrThrow
-  let (batchRefA, blobA) = encodeOperationBatch(
+  let (batchRefA, blobA) = SyncProvider.encodeOperationBatch(
     ~deviceId=idA,
     ~ops=allOpsA,
     ~now=1005.0,
   )->Result.getOrThrow
-  let (batchRefA2, blobA2) = encodeOperationBatch(
+  let (batchRefA2, blobA2) = SyncProvider.encodeOperationBatch(
     ~deviceId=idA,
     ~ops=allOpsA,
     ~now=1005.0,
   )->Result.getOrThrow
-  let decodedIds = switch decodeOperationBatchRaw(blobA) {
+  let decodedIds = switch SyncProvider.decodeOperationBatchRaw(blobA) {
   | Error(_) => []
   | Ok(items) =>
     items->Array.map(item =>
@@ -569,14 +568,14 @@ let run = async () => {
     )
   }
   let expectedIds = allOpsA->Array.map(op => OperationId.toString(op.id))
-  let emptyBatch = encodeOperationBatch(~deviceId=idA, ~ops=[], ~now=1005.0)
-  let duplicateBatch = encodeOperationBatch(
+  let emptyBatch = SyncProvider.encodeOperationBatch(~deviceId=idA, ~ops=[], ~now=1005.0)
+  let duplicateBatch = SyncProvider.encodeOperationBatch(
     ~deviceId=idA,
     ~ops=[allOpsA->Array.getUnsafe(0), allOpsA->Array.getUnsafe(0)],
     ~now=1005.0,
   )
   let otherDevId = DeviceId.fromString(devBUuid)->Result.getOrThrow
-  let mixedBatch = encodeOperationBatch(
+  let mixedBatch = SyncProvider.encodeOperationBatch(
     ~deviceId=idA,
     ~ops=[
       mkOp(
@@ -688,10 +687,10 @@ let run = async () => {
     // Bump manifest revision & etag to simulate Device A winning the race first.
     switch Map.get(srv1.files, "/takt/manifest.enc") {
     | Some((raw, _)) =>
-      switch decodeManifest(raw) {
+      switch SyncProvider.decodeManifest(raw) {
       | Ok(m) =>
         let bumped = {...m, revision: m.revision + 1, updatedAt: 1032.0}
-        Map.set(srv1.files, "/takt/manifest.enc", (encodeManifest(bumped), nextEtag(srv1)))
+        Map.set(srv1.files, "/takt/manifest.enc", (SyncProvider.encodeManifest(bumped), nextEtag(srv1)))
       | Error(_) => ()
       }
     | None => ()
@@ -712,7 +711,7 @@ let run = async () => {
       out.pushedBatches == 1 &&
       switch Map.get(srv1.files, "/takt/manifest.enc") {
       | Some((raw, _)) =>
-        switch decodeManifest(raw) {
+        switch SyncProvider.decodeManifest(raw) {
         | Ok(m) => m.revision == 3 // rev 1 (A) -> rev 2 (race bump) -> rev 3 (B merged)
         | Error(_) => false
         }
@@ -735,7 +734,7 @@ let run = async () => {
   )->Result.getOrThrow
 
   let initialManifest = makeManifest(~revision=1)
-  Map.set(srvNoEtag.files, "/takt/manifest.enc", (encodeManifest(initialManifest), "\"hidden\""))
+  Map.set(srvNoEtag.files, "/takt/manifest.enc", (SyncProvider.encodeManifest(initialManifest), "\"hidden\""))
 
   let abortRes = await WebDAVProvider.pushManifest(
     davAbort,
@@ -765,7 +764,7 @@ let run = async () => {
   assertTrue(
     "Missing ETag obeys explicit fallback: AbortOnMissingEtag rejects, VerifyThenWrite succeeds iff unchanged and aborts on change",
     switch (abortRes, verifyOk, verifyConflict) {
-    | (Error(PreconditionFailed(_)), Ok(_), Error(PreconditionFailed(_))) => true
+    | (Error(SyncProvider.PreconditionFailed(_)), Ok(_), Error(SyncProvider.PreconditionFailed(_))) => true
     | _ => false
     },
     "ETag fallback semantics mismatch",
@@ -778,7 +777,7 @@ let run = async () => {
   | None => ""
   }
   let manifestBeforeCorrupt = switch Map.get(srv1.files, "/takt/manifest.enc") {
-  | Some((raw, _)) => decodeManifest(raw)->Result.getOrThrow
+  | Some((raw, _)) => SyncProvider.decodeManifest(raw)->Result.getOrThrow
   | None => initialManifest
   }
   let targetRef = manifestBeforeCorrupt.batches->Array.getUnsafe(0)
@@ -790,7 +789,7 @@ let run = async () => {
   assertTrue(
     "Corrupt remote batch fails checksum verification with CorruptPayload",
     switch corruptPull {
-    | Error(CorruptPayload(_)) => true
+    | Error(SyncProvider.CorruptPayload(_)) => true
     | _ => false
     },
     "corrupt batch was not detected",

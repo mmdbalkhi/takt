@@ -8,7 +8,6 @@
 // - Operation batches under /takt/operations/<device-id>/<batchId>.enc are immutable and idempotent.
 
 open SyncTypes
-open SyncProvider
 
 // --- WebDAV configuration & canonical /takt/ layout ---
 
@@ -218,18 +217,18 @@ let getHeader = (res: httpResponse, name: string): option<string> => {
   }
 }
 
-let mapStatusError = (status: int, res: httpResponse): providerError =>
+let mapStatusError = (status: int, res: httpResponse): SyncProvider.providerError =>
   if status == 401 || status == 403 {
-    AuthError(`Server rejected credentials (HTTP ${Int.toString(status)}).`)
+    SyncProvider.AuthError(`Server rejected credentials (HTTP ${Int.toString(status)}).`)
   } else if status == 507 {
-    QuotaExceeded("WebDAV storage quota exceeded (HTTP 507).")
+    SyncProvider.QuotaExceeded("WebDAV storage quota exceeded (HTTP 507).")
   } else if status == 429 {
     let retryAfter = getHeader(res, "retry-after")->Option.flatMap(v => Int.fromString(v))
-    RateLimited({retryAfterSeconds: retryAfter})
+    SyncProvider.RateLimited({retryAfterSeconds: retryAfter})
   } else if status >= 500 {
-    Unavailable(`WebDAV server error (HTTP ${Int.toString(status)}).`)
+    SyncProvider.Unavailable(`WebDAV server error (HTTP ${Int.toString(status)}).`)
   } else {
-    NetworkError(`Unexpected WebDAV HTTP status ${Int.toString(status)}.`)
+    SyncProvider.NetworkError(`Unexpected WebDAV HTTP status ${Int.toString(status)}.`)
   }
 
 let buildUrl = (provider: t, path: string): string => provider.config.baseUrl ++ path
@@ -240,7 +239,7 @@ let send = async (
   ~path: string,
   ~extraHeaders: array<(string, string)>=[],
   ~body: option<string>=None,
-): result<httpResponse, providerError> => {
+): result<httpResponse, SyncProvider.providerError> => {
   let req: httpRequest = {
     method,
     url: buildUrl(provider, path),
@@ -248,13 +247,13 @@ let send = async (
     body,
   }
   switch await provider.transport(req) {
-  | Error(msg) => Error(NetworkError(msg))
+  | Error(msg) => Error(SyncProvider.NetworkError(msg))
   | Ok(res) => Ok(res)
   }
 }
 
 // Ensures a WebDAV collection path exists (creating parent collections if 409).
-let rec ensureCollection = async (provider: t, ~path: string): result<unit, providerError> => {
+let rec ensureCollection = async (provider: t, ~path: string): result<unit, SyncProvider.providerError> => {
   switch await send(provider, ~method=MKCOL, ~path) {
   | Error(e) => Error(e)
   | Ok(res) =>
@@ -264,7 +263,7 @@ let rec ensureCollection = async (provider: t, ~path: string): result<unit, prov
       // Parent missing: create parent first, then retry this path once.
       let lastSlash = String.lastIndexOf(path, "/")
       if lastSlash <= 0 {
-        Error(Unavailable(`Failed to create WebDAV collection "${path}" (HTTP 409).`))
+        Error(SyncProvider.Unavailable(`Failed to create WebDAV collection "${path}" (HTTP 409).`))
       } else {
         let parent = String.slice(path, ~start=0, ~end=lastSlash)
         switch await ensureCollection(provider, ~path=parent) {
@@ -294,7 +293,7 @@ let rec ensureCollection = async (provider: t, ~path: string): result<unit, prov
 
 let ensureLayout = async (provider: t, ~deviceId: option<DeviceId.t>=None): result<
   unit,
-  providerError,
+  SyncProvider.providerError,
 > => {
   let root = provider.config.rootPath
   switch await ensureCollection(provider, ~path=WebDAVLayout.operationsDir(~rootPath=root)) {
@@ -316,15 +315,15 @@ let ensureLayout = async (provider: t, ~deviceId: option<DeviceId.t>=None): resu
 }
 
 let id = (provider: t): string => provider.config.providerId
-let kind = (_provider: t): providerKind => WebDAVKind
-let capabilities = (_provider: t): providerCapabilities => {
+let kind = (_provider: t): SyncProvider.providerKind => SyncProvider.WebDAVKind
+let capabilities = (_provider: t): SyncProvider.providerCapabilities => {
   supportsConditionalWrites: true,
   supportsRangeReads: false,
   supportsSnapshots: true,
   supportsDeviceRevocation: false,
 }
 
-let healthCheck = async (provider: t): result<unit, providerError> =>
+let healthCheck = async (provider: t): result<unit, SyncProvider.providerError> =>
   switch await send(
     provider,
     ~method=PROPFIND,
@@ -340,7 +339,7 @@ let healthCheck = async (provider: t): result<unit, providerError> =>
     }
   }
 
-let pullManifest = async (provider: t): result<option<manifestEnvelope>, providerError> => {
+let pullManifest = async (provider: t): result<option<SyncProvider.manifestEnvelope>, SyncProvider.providerError> => {
   let path = WebDAVLayout.manifestPath(~rootPath=provider.config.rootPath)
   switch await send(provider, ~method=GET, ~path) {
   | Error(e) => Error(e)
@@ -348,10 +347,13 @@ let pullManifest = async (provider: t): result<option<manifestEnvelope>, provide
     if res.status == 404 {
       Ok(None)
     } else if res.status >= 200 && res.status < 300 {
-      decodeManifest(res.body)->Result.map(manifest => Some({
-        manifest,
-        etag: getHeader(res, "etag"),
-      }))
+      SyncProvider.decodeManifest(res.body)->Result.map(manifest => {
+        let envelope: SyncProvider.manifestEnvelope = {
+          manifest,
+          etag: getHeader(res, "etag"),
+        }
+        Some(envelope)
+      })
     } else {
       Error(mapStatusError(res.status, res))
     }
@@ -364,12 +366,12 @@ let pushManifestWithVerifyFallback = async (
   provider: t,
   ~path: string,
   ~encodedBody: string,
-  ~write: conditionalWrite<manifest>,
-): result<manifestEnvelope, providerError> =>
+  ~write: SyncProvider.conditionalWrite<SyncProvider.manifest>,
+): result<SyncProvider.manifestEnvelope, SyncProvider.providerError> =>
   switch provider.config.conditionalUpdateFallback {
   | AbortOnMissingEtag =>
     Error(
-      PreconditionFailed({
+      SyncProvider.PreconditionFailed({
         expectedEtag: write.ifMatchEtag->Option.getOr("*"),
         actualEtag: None,
       }),
@@ -387,7 +389,7 @@ let pushManifestWithVerifyFallback = async (
       if remoteChanged {
         let actualEtag = remoteOpt->Option.flatMap(env => env.etag)
         Error(
-          PreconditionFailed({
+          SyncProvider.PreconditionFailed({
             expectedEtag: write.ifMatchEtag->Option.getOr(
               `rev:${write.expectedRevision->Option.mapOr("none", rev => Int.toString(rev))}`,
             ),
@@ -420,13 +422,13 @@ let pushManifestWithVerifyFallback = async (
 
 let pushManifest = async (
   provider: t,
-  write: conditionalWrite<manifest>,
-): result<manifestEnvelope, providerError> => {
+  write: SyncProvider.conditionalWrite<SyncProvider.manifest>,
+): result<SyncProvider.manifestEnvelope, SyncProvider.providerError> => {
   switch await ensureLayout(provider) {
   | Error(e) => Error(e)
   | Ok() =>
     let path = WebDAVLayout.manifestPath(~rootPath=provider.config.rootPath)
-    let encodedBody = encodeManifest(write.payload)
+    let encodedBody = SyncProvider.encodeManifest(write.payload)
 
     switch write.ifMatchEtag {
     | Some(expectedEtag) =>
@@ -443,7 +445,7 @@ let pushManifest = async (
           Ok({manifest: write.payload, etag: getHeader(res, "etag")})
         } else if res.status == 412 {
           let actual = getHeader(res, "etag")
-          Error(PreconditionFailed({expectedEtag, actualEtag: actual}))
+          Error(SyncProvider.PreconditionFailed({expectedEtag, actualEtag: actual}))
         } else if res.status == 400 || res.status == 501 {
           // Server explicitly rejected If-Match conditional header: apply configured fallback.
           await pushManifestWithVerifyFallback(provider, ~path, ~encodedBody, ~write)
@@ -471,7 +473,7 @@ let pushManifest = async (
           if res.status >= 200 && res.status < 300 {
             Ok({manifest: write.payload, etag: getHeader(res, "etag")})
           } else if res.status == 412 {
-            Error(PreconditionFailed({expectedEtag: "*", actualEtag: getHeader(res, "etag")}))
+            Error(SyncProvider.PreconditionFailed({expectedEtag: "*", actualEtag: getHeader(res, "etag")}))
           } else if res.status == 400 || res.status == 501 {
             await pushManifestWithVerifyFallback(provider, ~path, ~encodedBody, ~write)
           } else {
@@ -483,12 +485,12 @@ let pushManifest = async (
   }
 }
 
-let pullBatch = async (provider: t, ~batchRef: remoteBatchRef): result<
-  opaqueBlob,
-  providerError,
+let pullBatch = async (provider: t, ~batchRef: SyncProvider.remoteBatchRef): result<
+  SyncProvider.opaqueBlob,
+  SyncProvider.providerError,
 > =>
-  if !isSafePathSegment(batchRef.batchId) {
-    Error(CorruptPayload(`Invalid batchId "${batchRef.batchId}".`))
+  if !SyncProvider.isSafePathSegment(batchRef.batchId) {
+    Error(SyncProvider.CorruptPayload(`Invalid batchId "${batchRef.batchId}".`))
   } else {
     let path = WebDAVLayout.batchPath(
       ~rootPath=provider.config.rootPath,
@@ -502,7 +504,7 @@ let pullBatch = async (provider: t, ~batchRef: remoteBatchRef): result<
         let actualChecksum = SyncCodecs.computeChecksum(res.body)
         if actualChecksum != batchRef.checksum {
           Error(
-            CorruptPayload(
+            SyncProvider.CorruptPayload(
               `Batch "${batchRef.batchId}" checksum mismatch (expected ${batchRef.checksum}, got ${actualChecksum}).`,
             ),
           )
@@ -510,7 +512,7 @@ let pullBatch = async (provider: t, ~batchRef: remoteBatchRef): result<
           Ok(res.body)
         }
       } else if res.status == 404 {
-        Error(Unavailable(`Batch "${batchRef.batchId}" was not found on WebDAV server.`))
+        Error(SyncProvider.Unavailable(`Batch "${batchRef.batchId}" was not found on WebDAV server.`))
       } else {
         Error(mapStatusError(res.status, res))
       }
@@ -519,11 +521,11 @@ let pullBatch = async (provider: t, ~batchRef: remoteBatchRef): result<
 
 let pushBatch = async (
   provider: t,
-  ~batchRef: remoteBatchRef,
-  ~blob: opaqueBlob,
-): result<pushBatchResult, providerError> =>
-  if !isSafePathSegment(batchRef.batchId) {
-    Error(CorruptPayload(`Invalid batchId "${batchRef.batchId}".`))
+  ~batchRef: SyncProvider.remoteBatchRef,
+  ~blob: SyncProvider.opaqueBlob,
+): result<SyncProvider.pushBatchResult, SyncProvider.providerError> =>
+  if !SyncProvider.isSafePathSegment(batchRef.batchId) {
+    Error(SyncProvider.CorruptPayload(`Invalid batchId "${batchRef.batchId}".`))
   } else {
     switch await ensureLayout(provider, ~deviceId=Some(batchRef.deviceId)) {
     | Error(e) => Error(e)
@@ -563,7 +565,7 @@ let pushBatch = async (
           } else if putRes.status == 400 || putRes.status == 501 {
             // Immutable batches cannot be safely written without a precondition.
             Error(
-              ConditionalWriteUnsupported(
+              SyncProvider.ConditionalWriteUnsupported(
                 `WebDAV server rejected conditional batch upload (HTTP ${Int.toString(putRes.status)}).`,
               ),
             )
@@ -576,12 +578,12 @@ let pushBatch = async (
     }
   }
 
-let pullSnapshot = async (provider: t, ~snapshotRef: remoteSnapshotRef): result<
-  opaqueBlob,
-  providerError,
+let pullSnapshot = async (provider: t, ~snapshotRef: SyncProvider.remoteSnapshotRef): result<
+  SyncProvider.opaqueBlob,
+  SyncProvider.providerError,
 > =>
-  if !isSafePathSegment(snapshotRef.snapshotId) {
-    Error(CorruptPayload(`Invalid snapshotId "${snapshotRef.snapshotId}".`))
+  if !SyncProvider.isSafePathSegment(snapshotRef.snapshotId) {
+    Error(SyncProvider.CorruptPayload(`Invalid snapshotId "${snapshotRef.snapshotId}".`))
   } else {
     let path = WebDAVLayout.snapshotPath(
       ~rootPath=provider.config.rootPath,
@@ -594,7 +596,7 @@ let pullSnapshot = async (provider: t, ~snapshotRef: remoteSnapshotRef): result<
         let actualChecksum = SyncCodecs.computeChecksum(res.body)
         if actualChecksum != snapshotRef.checksum {
           Error(
-            CorruptPayload(
+            SyncProvider.CorruptPayload(
               `Snapshot "${snapshotRef.snapshotId}" checksum mismatch (expected ${snapshotRef.checksum}, got ${actualChecksum}).`,
             ),
           )
@@ -602,7 +604,7 @@ let pullSnapshot = async (provider: t, ~snapshotRef: remoteSnapshotRef): result<
           Ok(res.body)
         }
       } else if res.status == 404 {
-        Error(Unavailable(`Snapshot "${snapshotRef.snapshotId}" not found on WebDAV server.`))
+        Error(SyncProvider.Unavailable(`Snapshot "${snapshotRef.snapshotId}" not found on WebDAV server.`))
       } else {
         Error(mapStatusError(res.status, res))
       }
@@ -611,11 +613,11 @@ let pullSnapshot = async (provider: t, ~snapshotRef: remoteSnapshotRef): result<
 
 let pushSnapshot = async (
   provider: t,
-  ~snapshotRef: remoteSnapshotRef,
-  ~blob: opaqueBlob,
-): result<unit, providerError> =>
-  if !isSafePathSegment(snapshotRef.snapshotId) {
-    Error(CorruptPayload(`Invalid snapshotId "${snapshotRef.snapshotId}".`))
+  ~snapshotRef: SyncProvider.remoteSnapshotRef,
+  ~blob: SyncProvider.opaqueBlob,
+): result<unit, SyncProvider.providerError> =>
+  if !SyncProvider.isSafePathSegment(snapshotRef.snapshotId) {
+    Error(SyncProvider.CorruptPayload(`Invalid snapshotId "${snapshotRef.snapshotId}".`))
   } else {
     switch await ensureLayout(provider) {
     | Error(e) => Error(e)
@@ -643,7 +645,7 @@ let pushSnapshot = async (
           }
         } else if res.status == 400 || res.status == 501 {
           Error(
-            ConditionalWriteUnsupported(
+            SyncProvider.ConditionalWriteUnsupported(
               `WebDAV server rejected conditional snapshot upload (HTTP ${Int.toString(res.status)}).`,
             ),
           )
@@ -654,7 +656,7 @@ let pushSnapshot = async (
     }
   }
 
-let asAdapter = (provider: t): adapter => {
+let asAdapter = (provider: t): SyncProvider.adapter => {
   id: id(provider),
   kind: kind(provider),
   capabilities: capabilities(provider),

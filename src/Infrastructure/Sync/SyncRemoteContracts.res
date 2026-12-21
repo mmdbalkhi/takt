@@ -7,7 +7,6 @@
 //   enforces quotas & rate limiting, and prevents account/device enumeration.
 
 open SyncTypes
-open SyncProvider
 
 // --- Localhost companion service contract ---
 
@@ -63,7 +62,7 @@ type remoteQuotaInfo = {
 
 type pushRequest = {
   batchId: string,
-  encryptedBlob: opaqueBlob,
+  encryptedBlob: SyncProvider.opaqueBlob,
   sha256Hex: string,
   byteLength: int,
 }
@@ -81,9 +80,9 @@ type pullRequest = {
 }
 
 type pullResponse = {
-  batches: array<(remoteBatchRef, opaqueBlob)>,
+  batches: array<(SyncProvider.remoteBatchRef, SyncProvider.opaqueBlob)>,
   nextCursor: option<string>,
-  manifestEtag: option<etag>,
+  manifestEtag: option<SyncProvider.etag>,
 }
 
 type remoteServerLimits = {
