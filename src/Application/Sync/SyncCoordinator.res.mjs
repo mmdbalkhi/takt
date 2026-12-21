@@ -263,8 +263,9 @@ async function syncProvider(coord, providerId, now, maxBatchOpsOpt, maxManifestR
                 if (Stdlib_Option.isNone(pushErr)) {
                   let match$1 = pendingBatches[i$1];
                   let batchRef$1 = match$1[0];
-                  if (Stdlib_Option.isSome(uploadedRefs.get(batchRef$1.batchId))) {
-                    newBatchRefs.push(batchRef$1);
+                  let existingRef = uploadedRefs.get(batchRef$1.batchId);
+                  if (existingRef !== undefined) {
+                    newBatchRefs.push(existingRef);
                   } else {
                     let err$2 = await adapter.pushBatch(batchRef$1, match$1[1]);
                     if (err$2.TAG === "Ok") {
@@ -298,6 +299,7 @@ async function syncProvider(coord, providerId, now, maxBatchOpsOpt, maxManifestR
                   let mergedEncryptionKeyId = encryption !== undefined ? encryption.keyId : Stdlib_Option.flatMap(remoteManifest, m => m.encryptionKeyId);
                   let mergedManifest_batches = mergeBatchRefs(remoteBatches, newBatchRefs);
                   let mergedManifest_latestSnapshot = Stdlib_Option.flatMap(remoteManifest, m => m.latestSnapshot);
+                  let mergedManifest_unknownFields = Stdlib_Option.flatMap(remoteManifest, m => m.unknownFields);
                   let mergedManifest = {
                     protocolVersion: SyncTypes.currentProtocolVersion,
                     schemaVersion: mergedSchemaVersion,
@@ -306,7 +308,8 @@ async function syncProvider(coord, providerId, now, maxBatchOpsOpt, maxManifestR
                     observedVector: ackVector,
                     batches: mergedManifest_batches,
                     latestSnapshot: mergedManifest_latestSnapshot,
-                    encryptionKeyId: mergedEncryptionKeyId
+                    encryptionKeyId: mergedEncryptionKeyId,
+                    unknownFields: mergedManifest_unknownFields
                   };
                   let write_expectedRevision = Stdlib_Option.map(remoteManifest, m => m.revision);
                   let write = {

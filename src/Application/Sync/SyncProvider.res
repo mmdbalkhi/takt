@@ -79,7 +79,9 @@ type remoteBatchRef = {
   fromSequence: int,
   toSequence: int,
   byteLength: int,
-  checksum: string,
+  checksum: string, // Legacy alias kept for wire integrity (`wireChecksum`).
+  contentChecksum: string, // Deterministic checksum of logical/plaintext batch JSON.
+  wireChecksum: string, // Checksum of the exact uploaded bytes (ciphertext for encrypted batches).
   uploadedAt: Types.timestamp,
 }
 
@@ -101,6 +103,7 @@ type manifest = {
   batches: array<remoteBatchRef>,
   latestSnapshot: option<remoteSnapshotRef>,
   encryptionKeyId: option<string>,
+  unknownFields: option<dict<JSON.t>>, // Future top-level fields preserved verbatim.
 }
 
 type manifestEnvelope = {
@@ -185,7 +188,9 @@ let encodeBatchRef = (b: remoteBatchRef): JSON.t =>
       ("fromSequence", JSON.Encode.float(Int.toFloat(b.fromSequence))),
       ("toSequence", JSON.Encode.float(Int.toFloat(b.toSequence))),
       ("byteLength", JSON.Encode.float(Int.toFloat(b.byteLength))),
-      ("checksum", JSON.Encode.string(b.checksum)),
+      ("checksum", JSON.Encode.string(b.wireChecksum)),
+      ("contentChecksum", JSON.Encode.string(b.contentChecksum)),
+      ("wireChecksum", JSON.Encode.string(b.wireChecksum)),
       ("uploadedAt", JSON.Encode.float(b.uploadedAt)),
     ]),
   )
@@ -201,6 +206,8 @@ let decodeBatchRef = (json: JSON.t): result<remoteBatchRef, string> =>
       Codecs.getInt(obj, "toSequence"),
       Codecs.getInt(obj, "byteLength"),
       Codecs.getString(obj, "checksum"),
+      Codecs.getOptString(obj, "contentChecksum"),
+      Codecs.getOptString(obj, "wireChecksum"),
       Codecs.getFloat(obj, "uploadedAt"),
     ) {
     | (
@@ -209,23 +216,40 @@ let decodeBatchRef = (json: JSON.t): result<remoteBatchRef, string> =>
         Ok(fromSequence),
         Ok(toSequence),
         Ok(byteLength),
-        Ok(checksum),
+        Ok(legacyChecksum),
+        Ok(contentChecksumOpt),
+        Ok(wireChecksumOpt),
         Ok(uploadedAt),
       ) =>
+      // Older manifests only had `checksum`; treat it as both logical and wire checksum.
+      let wireChecksum = wireChecksumOpt->Option.getOr(legacyChecksum)
+      let contentChecksum = contentChecksumOpt->Option.getOr(wireChecksum)
       if !isSafePathSegment(batchId) {
         Error(`Invalid batchId "${batchId}": must be a single safe path segment.`)
       } else if fromSequence < 1 || toSequence < fromSequence || byteLength < 0 {
         Error(`Invalid batch sequence range ${Int.toString(fromSequence)}..${Int.toString(toSequence)}.`)
       } else {
-        Ok({batchId, deviceId, fromSequence, toSequence, byteLength, checksum, uploadedAt})
+        Ok({
+          batchId,
+          deviceId,
+          fromSequence,
+          toSequence,
+          byteLength,
+          checksum: wireChecksum,
+          contentChecksum,
+          wireChecksum,
+          uploadedAt,
+        })
       }
-    | (Error(e), _, _, _, _, _, _)
-    | (_, Error(e), _, _, _, _, _)
-    | (_, _, Error(e), _, _, _, _)
-    | (_, _, _, Error(e), _, _, _)
-    | (_, _, _, _, Error(e), _, _)
-    | (_, _, _, _, _, Error(e), _)
-    | (_, _, _, _, _, _, Error(e)) =>
+    | (Error(e), _, _, _, _, _, _, _, _)
+    | (_, Error(e), _, _, _, _, _, _, _)
+    | (_, _, Error(e), _, _, _, _, _, _)
+    | (_, _, _, Error(e), _, _, _, _, _)
+    | (_, _, _, _, Error(e), _, _, _, _)
+    | (_, _, _, _, _, Error(e), _, _, _)
+    | (_, _, _, _, _, _, Error(e), _, _)
+    | (_, _, _, _, _, _, _, Error(e), _)
+    | (_, _, _, _, _, _, _, _, Error(e)) =>
       Error(e)
     }
   }
@@ -282,6 +306,17 @@ let decodeSnapshotRef = (json: JSON.t): result<remoteSnapshotRef, string> =>
     }
   }
 
+let knownManifestFields = [
+  "protocolVersion",
+  "schemaVersion",
+  "revision",
+  "updatedAt",
+  "observedVector",
+  "batches",
+  "latestSnapshot",
+  "encryptionKeyId",
+]
+
 let encodeManifest = (m: manifest): string => {
   let obj = Dict.fromArray([
     ("protocolVersion", JSON.Encode.float(Int.toFloat(m.protocolVersion))),
@@ -299,6 +334,15 @@ let encodeManifest = (m: manifest): string => {
     ),
     ("encryptionKeyId", Codecs.optStrToJson(m.encryptionKeyId)),
   ])
+  switch m.unknownFields {
+  | None => ()
+  | Some(extra) =>
+    extra->Dict.forEachWithKey((v, k) => {
+      if !(knownManifestFields->Array.includes(k)) {
+        Dict.set(obj, k, v)
+      }
+    })
+  }
   JSON.stringify(JSON.Encode.object(obj))
 }
 
@@ -357,6 +401,14 @@ let decodeManifest = (raw: string): result<manifest, providerError> => {
           switch snapRes {
           | Error(msg) => Error(CorruptPayload(msg))
           | Ok(latestSnapshot) =>
+            let extra = Dict.make()
+            let hasExtra = ref(false)
+            obj->Dict.forEachWithKey((v, k) => {
+              if !(knownManifestFields->Array.includes(k)) {
+                Dict.set(extra, k, v)
+                hasExtra := true
+              }
+            })
             Ok({
               protocolVersion,
               schemaVersion,
@@ -366,6 +418,7 @@ let decodeManifest = (raw: string): result<manifest, providerError> => {
               batches,
               latestSnapshot,
               encryptionKeyId,
+              unknownFields: hasExtra.contents ? Some(extra) : None,
             })
           }
         }
@@ -563,6 +616,8 @@ let encodeOperationBatch = (
         toSequence: batch.toSequence,
         byteLength: String.length(blob),
         checksum,
+        contentChecksum: checksum,
+        wireChecksum: checksum,
         uploadedAt: now,
       },
       blob,
@@ -621,6 +676,7 @@ let encodeEncryptedOperationBatchFromBatch = async (
     )
   } else {
     let plainBlob = encodeOperationBatchJson(batch)
+    let contentChecksum = SyncCodecs.computeChecksum(plainBlob)
     switch await SyncCrypto.encrypt(
       ~dek,
       ~keyId,
@@ -630,12 +686,14 @@ let encodeEncryptedOperationBatchFromBatch = async (
     | Error(err) => Error(SyncCrypto.cryptoErrorToString(err))
     | Ok(envelope) =>
       let blob = SyncCrypto.encodeEnvelope(envelope)
-      let checksum = SyncCodecs.computeChecksum(blob)
+      let wireChecksum = SyncCodecs.computeChecksum(blob)
+      // Logical batchId is derived from deterministic plaintext content so retries
+      // with fresh nonces/ciphertext still target the same immutable batch identity.
       let batchId = makeBatchId(
         ~deviceId=batch.deviceId,
         ~fromSequence=batch.fromSequence,
         ~toSequence=batch.toSequence,
-        ~checksum,
+        ~checksum=contentChecksum,
       )
       Ok((
         {
@@ -644,7 +702,9 @@ let encodeEncryptedOperationBatchFromBatch = async (
           fromSequence: batch.fromSequence,
           toSequence: batch.toSequence,
           byteLength: String.length(blob),
-          checksum,
+          checksum: wireChecksum,
+          contentChecksum,
+          wireChecksum,
           uploadedAt: now,
         },
         blob,
@@ -746,6 +806,36 @@ let decodeEncryptedSnapshot = async (
         | Error(msg) => Error(CorruptPayload(msg))
         }
       }
+    }
+  }
+
+let encodeEncryptedManifest = async (
+  ~dek: SyncCrypto.dek,
+  ~keyId: string,
+  ~manifest: manifest,
+): result<opaqueBlob, string> => {
+  let plainBlob = encodeManifest(manifest)
+  switch await SyncCrypto.encrypt(
+    ~dek,
+    ~keyId,
+    ~plaintext=plainBlob,
+    ~aad=Some("takt-manifest-v1"),
+  ) {
+  | Error(err) => Error(SyncCrypto.cryptoErrorToString(err))
+  | Ok(envelope) => Ok(SyncCrypto.encodeEnvelope(envelope))
+  }
+}
+
+let decodeEncryptedManifest = async (
+  ~dek: SyncCrypto.dek,
+  ~raw: opaqueBlob,
+): result<manifest, providerError> =>
+  switch SyncCrypto.decodeEnvelope(raw) {
+  | Error(err) => Error(cryptoErrorToProviderError(err))
+  | Ok(envelope) =>
+    switch await SyncCrypto.decrypt(~dek, ~envelope) {
+    | Error(err) => Error(cryptoErrorToProviderError(err))
+    | Ok(plaintext) => decodeManifest(plaintext)
     }
   }
 

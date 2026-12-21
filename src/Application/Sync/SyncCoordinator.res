@@ -285,9 +285,12 @@ let syncProvider = async (
                   for i in 0 to Array.length(pendingBatches) - 1 {
                     if Option.isNone(pushErr.contents) {
                       let (batchRef, blob) = pendingBatches->Array.getUnsafe(i)
-                      if Option.isSome(Map.get(uploadedRefs, batchRef.batchId)) {
-                        Array.push(newBatchRefs, batchRef)
-                      } else {
+                      switch Map.get(uploadedRefs, batchRef.batchId) {
+                      | Some(existingRef) =>
+                        // Retry after manifest conflict: keep the first uploaded wire ref
+                        // even though re-encryption produced new nonce/ciphertext.
+                        Array.push(newBatchRefs, existingRef)
+                      | None =>
                         switch await adapter.pushBatch(batchRef, blob) {
                         | Error(err) => pushErr := Some(SyncProvider.providerErrorToMessage(err))
                         | Ok(res) =>
@@ -340,6 +343,7 @@ let syncProvider = async (
                         batches: mergeBatchRefs(remoteBatches, newBatchRefs),
                         latestSnapshot: remoteManifest->Option.flatMap(m => m.latestSnapshot),
                         encryptionKeyId: mergedEncryptionKeyId,
+                        unknownFields: remoteManifest->Option.flatMap(m => m.unknownFields),
                       }
                       let write: SyncProvider.conditionalWrite<SyncProvider.manifest> = {
                         payload: mergedManifest,

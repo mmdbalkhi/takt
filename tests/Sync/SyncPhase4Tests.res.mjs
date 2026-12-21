@@ -7,6 +7,8 @@ import * as SyncTypes from "../../src/Domain/Sync/SyncTypes.res.mjs";
 import * as SyncCodecs from "../../src/Infrastructure/Sync/SyncCodecs.res.mjs";
 import * as SyncCrypto from "../../src/Infrastructure/Sync/SyncCrypto.res.mjs";
 import * as SyncEngine from "../../src/Application/Sync/SyncEngine.res.mjs";
+import * as Stdlib_Dict from "@rescript/runtime/lib/es6/Stdlib_Dict.js";
+import * as Stdlib_JSON from "@rescript/runtime/lib/es6/Stdlib_JSON.js";
 import * as SyncStorage from "../../src/Infrastructure/Sync/SyncStorage.res.mjs";
 import * as SyncProvider from "../../src/Application/Sync/SyncProvider.res.mjs";
 import * as Stdlib_Option from "@rescript/runtime/lib/es6/Stdlib_Option.js";
@@ -843,6 +845,8 @@ async function run() {
   let encBatchRef = match$2[0];
   let encBatchRes2 = await SyncProvider.encodeEncryptedOperationBatch(dek, "key-1", idA, opsA, 3000.0);
   let match$3 = Stdlib_Result.getOrThrow(encBatchRes2, undefined);
+  let encBatchBlob2 = match$3[1];
+  let encBatchRef2 = match$3[0];
   let wrongDek = Stdlib_Result.getOrThrow(await SyncCrypto.generateDek(undefined), undefined);
   let decodedEncBatch = await SyncProvider.decodeEncryptedOperationBatch(dek, encBatchBlob);
   let wrongKeyBatchDecode = await SyncProvider.decodeEncryptedOperationBatch(wrongDek, encBatchBlob);
@@ -865,31 +869,95 @@ async function run() {
   }
   let tamperedBatchDecode = await SyncProvider.decodeEncryptedOperationBatch(dek, tamperedEncBatchBlob);
   let emptyEncBatch = await SyncProvider.encodeEncryptedOperationBatch(dek, "key-1", idA, [], 3000.0);
+  let obj = Stdlib_JSON.Decode.object(SyncProvider.encodeBatchRef(encBatchRef));
+  let legacyBatchRefJson = obj !== undefined ? (Stdlib_Dict.$$delete(obj, "contentChecksum"), Stdlib_Dict.$$delete(obj, "wireChecksum"), obj) : null;
+  let legacyBatchRefDecoded = SyncProvider.decodeBatchRef(legacyBatchRefJson);
   let mixedEncBatch = await SyncProvider.encodeEncryptedOperationBatch(dek, "key-1", idB, opsA, 3000.0);
   let tmp$26 = false;
   let tmp$27 = false;
   let tmp$28 = false;
-  if (encBatchRef.fromSequence === 1 && encBatchRef.toSequence === 2 && encBatchRef.checksum === SyncCodecs.computeChecksum(encBatchBlob) && encBatchRef.byteLength === encBatchBlob.length && encBatchRef.batchId !== match$3[0].batchId && encBatchBlob !== match$3[1] && !encBatchBlob.includes("Secret alpha title") && !encBatchBlob.includes("Secret beta title") && !encBatchBlob.includes("t-1") && !encBatchBlob.includes("takt-op-batch-v1") && encBatchBlob.includes("\"ciphertextBase64\"")) {
-    let tmp$29;
+  let tmp$29 = false;
+  if (encBatchRef.fromSequence === 1 && encBatchRef.toSequence === 2 && encBatchRef.wireChecksum === SyncCodecs.computeChecksum(encBatchBlob) && encBatchRef.checksum === encBatchRef.wireChecksum && encBatchRef.contentChecksum !== encBatchRef.wireChecksum && encBatchRef.byteLength === encBatchBlob.length && encBatchRef.batchId === encBatchRef2.batchId && encBatchRef.contentChecksum === encBatchRef2.contentChecksum && encBatchRef.wireChecksum !== encBatchRef2.wireChecksum && encBatchBlob !== encBatchBlob2 && !encBatchBlob.includes("Secret alpha title") && !encBatchBlob.includes("Secret beta title") && !encBatchBlob.includes("t-1") && !encBatchBlob.includes("takt-op-batch-v1") && encBatchBlob.includes("\"ciphertextBase64\"")) {
+    let tmp$30;
     if (decodedEncBatch.TAG === "Ok") {
       let batch = decodedEncBatch._0;
-      tmp$29 = Primitive_object.equal(batch.deviceId, idA) && batch.fromSequence === 1 && batch.toSequence === 2 && batch.operations.length === 2;
+      tmp$30 = Primitive_object.equal(batch.deviceId, idA) && batch.fromSequence === 1 && batch.toSequence === 2 && batch.operations.length === 2;
     } else {
-      tmp$29 = false;
+      tmp$30 = false;
     }
-    tmp$28 = tmp$29;
+    tmp$29 = tmp$30;
+  }
+  if (tmp$29) {
+    let tmp$31;
+    tmp$31 = wrongKeyBatchDecode.TAG === "Ok" ? false : wrongKeyBatchDecode._0.TAG === "CorruptPayload";
+    tmp$28 = tmp$31;
   }
   if (tmp$28) {
-    let tmp$30;
-    tmp$30 = wrongKeyBatchDecode.TAG === "Ok" ? false : wrongKeyBatchDecode._0.TAG === "CorruptPayload";
-    tmp$27 = tmp$30;
+    let tmp$32;
+    tmp$32 = tamperedBatchDecode.TAG === "Ok" ? false : tamperedBatchDecode._0.TAG === "CorruptPayload";
+    tmp$27 = tmp$32;
   }
   if (tmp$27) {
-    let tmp$31;
-    tmp$31 = tamperedBatchDecode.TAG === "Ok" ? false : tamperedBatchDecode._0.TAG === "CorruptPayload";
-    tmp$26 = tmp$31;
+    let tmp$33;
+    if (legacyBatchRefDecoded.TAG === "Ok") {
+      let legacy = legacyBatchRefDecoded._0;
+      tmp$33 = legacy.contentChecksum === encBatchRef.wireChecksum && legacy.wireChecksum === encBatchRef.wireChecksum && legacy.checksum === encBatchRef.wireChecksum;
+    } else {
+      tmp$33 = false;
+    }
+    tmp$26 = tmp$33;
   }
-  assertTrue("Encrypted operation batch hides plaintext, uses fresh nonces, round-trips, and rejects wrong key/tamper/empty/cross-device", tmp$26 && Stdlib_Result.isError(emptyEncBatch) && Stdlib_Result.isError(mixedEncBatch), "encrypted operation batch boundary mismatch");
+  assertTrue("Encrypted operation batch hides plaintext, separates logical batchId/contentChecksum from wireChecksum, round-trips, and rejects wrong key/tamper/empty/cross-device", tmp$26 && Stdlib_Result.isError(emptyEncBatch) && Stdlib_Result.isError(mixedEncBatch), "encrypted operation batch boundary mismatch");
+  let retrySrv = makeMockServer();
+  let retryDav = Stdlib_Result.getOrThrow(WebDAVProvider.create({
+    providerId: "webdav-retry",
+    baseUrl: "https://dav.example.test",
+    username: "alice",
+    password: "secret-password",
+    rootPath: "/takt",
+    requireHttps: true,
+    allowInsecureHttpForTests: false,
+    conditionalUpdateFallback: "AbortOnMissingEtag"
+  }, makeTransport(retrySrv)), undefined);
+  let firstPushRes = await WebDAVProvider.pushBatch(retryDav, encBatchRef, encBatchBlob);
+  let secondPushRes = await WebDAVProvider.pushBatch(retryDav, encBatchRef2, encBatchBlob2);
+  let retryBatchPath = `/takt/operations/` + devAUuid + `/` + encBatchRef.batchId + `.enc`;
+  let match$4 = retrySrv.files.get(retryBatchPath);
+  let storedRetryBlob = match$4 !== undefined ? match$4[0] : "";
+  let pulledMergedRes;
+  pulledMergedRes = secondPushRes.TAG === "Ok" ? await WebDAVProvider.pullBatch(retryDav, secondPushRes._0.batchRef) : ({
+      TAG: "Error",
+      _0: secondPushRes._0
+    });
+  let pulledStaleRes = await WebDAVProvider.pullBatch(retryDav, encBatchRef2);
+  let mismatchBlobPush = await WebDAVProvider.pushBatch(retryDav, encBatchRef, encBatchBlob2);
+  let decodedPulledRetry;
+  decodedPulledRetry = pulledMergedRes.TAG === "Ok" ? await SyncProvider.decodeEncryptedOperationBatch(dek, pulledMergedRes._0) : ({
+      TAG: "Error",
+      _0: {
+        TAG: "CorruptPayload",
+        _0: "pull failed"
+      }
+    });
+  let tmp$34 = false;
+  let tmp$35;
+  if (firstPushRes.TAG === "Ok" && secondPushRes.TAG === "Ok") {
+    let r2 = secondPushRes._0;
+    tmp$35 = !firstPushRes._0.alreadyExisted && r2.alreadyExisted && r2.batchRef.batchId === encBatchRef.batchId && r2.batchRef.contentChecksum === encBatchRef.contentChecksum && r2.batchRef.wireChecksum === encBatchRef.wireChecksum && r2.batchRef.checksum === encBatchRef.wireChecksum && r2.batchRef.byteLength === encBatchBlob.length && storedRetryBlob === encBatchBlob;
+  } else {
+    tmp$35 = false;
+  }
+  if (tmp$35) {
+    let tmp$36;
+    if (pulledMergedRes.TAG === "Ok" && pulledStaleRes.TAG !== "Ok" && pulledStaleRes._0.TAG === "CorruptPayload" && mismatchBlobPush.TAG !== "Ok" && mismatchBlobPush._0.TAG === "CorruptPayload" && decodedPulledRetry.TAG === "Ok") {
+      let batch$1 = decodedPulledRetry._0;
+      tmp$36 = pulledMergedRes._0 === encBatchBlob && Primitive_object.equal(batch$1.deviceId, idA) && batch$1.operations.length === 2;
+    } else {
+      tmp$36 = false;
+    }
+    tmp$34 = tmp$36;
+  }
+  assertTrue("WebDAV encrypted retry reports alreadyExisted with stored wireChecksum and verifies wire bytes on upload/pull", tmp$34, "WebDAV encrypted retry or wire checksum verification mismatch");
   let init$1 = mkOp(idA, 3, {
     TAG: "UnknownOperation",
     opType: "entity.annotate_v99",
@@ -940,27 +1008,27 @@ async function run() {
     unknownFields: futureBatch_unknownFields
   };
   let futureEncRes = await SyncProvider.encodeEncryptedOperationBatchFromBatch(dek, "key-1", futureBatch, 3010.0);
-  let match$4 = Stdlib_Result.getOrThrow(futureEncRes, undefined);
-  let futureEncBlob = match$4[1];
+  let match$5 = Stdlib_Result.getOrThrow(futureEncRes, undefined);
+  let futureEncBlob = match$5[1];
   let decodedFutureBatch = Stdlib_Result.getOrThrow(await SyncProvider.decodeEncryptedOperationBatch(dek, futureEncBlob), undefined);
   let reencodedFutureBatch = SyncProvider.encodeOperationBatchJson(decodedFutureBatch);
   let op = SyncCodecs.decodeJournalOperation(decodedFutureBatch.operations[2]);
   let futureOpDecodedOk;
   if (op.TAG === "Ok") {
     let op$1 = op._0;
-    let tmp$32 = false;
+    let tmp$37 = false;
     if (op$1.schemaVersion === (SyncTypes.currentSyncSchemaVersion + 1 | 0)) {
       let extra = op$1.unknownFields;
-      tmp$32 = extra !== undefined ? Primitive_object.equal(Codecs.getString(extra, "futureOpHeader"), {
+      tmp$37 = extra !== undefined ? Primitive_object.equal(Codecs.getString(extra, "futureOpHeader"), {
           TAG: "Ok",
           _0: "keep-op"
         }) : false;
     }
-    if (tmp$32) {
-      let match$5 = op$1.payload;
-      let tmp$33;
-      tmp$33 = match$5.TAG === "UnknownOperation" ? match$5.opType === "entity.annotate_v99" && Primitive_object.equal(match$5.entityKind, "task") && Primitive_object.equal(match$5.entityId, "t-1") && JSON.stringify(match$5.rawPayload).includes("future payload") : false;
-      futureOpDecodedOk = tmp$33;
+    if (tmp$37) {
+      let match$6 = op$1.payload;
+      let tmp$38;
+      tmp$38 = match$6.TAG === "UnknownOperation" ? match$6.opType === "entity.annotate_v99" && Primitive_object.equal(match$6.entityKind, "task") && Primitive_object.equal(match$6.entityId, "t-1") && JSON.stringify(match$6.rawPayload).includes("future payload") : false;
+      futureOpDecodedOk = tmp$38;
     } else {
       futureOpDecodedOk = false;
     }
@@ -973,6 +1041,93 @@ async function run() {
       _0: "keep-batch"
     }) : false;
   assertTrue("Encrypted batch round-trip preserves newer schemaVersion, unknown future op type, and unknown fields", decodedFutureBatch.schemaVersion === (SyncTypes.currentSyncSchemaVersion + 1 | 0) && decodedFutureBatch.protocolVersion === SyncTypes.currentProtocolVersion && futureBatchUnknownOk && futureOpDecodedOk && !futureEncBlob.includes("future payload") && !futureEncBlob.includes("keep-batch") && reencodedFutureBatch.includes("keep-batch") && reencodedFutureBatch.includes("future payload") && reencodedFutureBatch.includes("entity.annotate_v99"), "future schema/op preservation through encrypted batch failed");
+  let futureManifestForEnc_schemaVersion = SyncTypes.currentSyncSchemaVersion + 1 | 0;
+  let futureManifestForEnc_observedVector = SyncCausality.VersionVector.set(SyncCausality.VersionVector.empty(), idA, 2);
+  let futureManifestForEnc_batches = [encBatchRef];
+  let futureManifestForEnc_encryptionKeyId = "key-1";
+  let futureManifestForEnc_unknownFields = Object.fromEntries([
+    [
+      "futureManifestField",
+      "keep-manifest"
+    ],
+    [
+      "futureNested",
+      Object.fromEntries([[
+          "version",
+          99.0
+        ]])
+    ]
+  ]);
+  let futureManifestForEnc = {
+    protocolVersion: SyncTypes.currentProtocolVersion,
+    schemaVersion: futureManifestForEnc_schemaVersion,
+    revision: 7,
+    updatedAt: 3030.0,
+    observedVector: futureManifestForEnc_observedVector,
+    batches: futureManifestForEnc_batches,
+    latestSnapshot: undefined,
+    encryptionKeyId: futureManifestForEnc_encryptionKeyId,
+    unknownFields: futureManifestForEnc_unknownFields
+  };
+  let plainManifestRoundTrip = SyncProvider.decodeManifest(SyncProvider.encodeManifest(futureManifestForEnc));
+  let encManifestRes = await SyncProvider.encodeEncryptedManifest(dek, "key-1", futureManifestForEnc);
+  let encManifestBlob = Stdlib_Result.getOrThrow(encManifestRes, undefined);
+  let decodedEncManifest = await SyncProvider.decodeEncryptedManifest(dek, encManifestBlob);
+  let wrongKeyEncManifest = await SyncProvider.decodeEncryptedManifest(wrongDek, encManifestBlob);
+  let env$2 = SyncCrypto.decodeEnvelope(encManifestBlob);
+  let tamperedEncManifestBlob;
+  if (env$2.TAG === "Ok") {
+    let env$3 = env$2._0;
+    tamperedEncManifestBlob = SyncCrypto.encodeEnvelope({
+      envelopeVersion: env$3.envelopeVersion,
+      protocolVersion: env$3.protocolVersion,
+      schemaVersion: env$3.schemaVersion,
+      keyId: env$3.keyId,
+      cipher: env$3.cipher,
+      nonceBase64: env$3.nonceBase64,
+      aadBase64: env$3.aadBase64,
+      ciphertextBase64: flipFirstBase64Char(env$3.ciphertextBase64)
+    });
+  } else {
+    tamperedEncManifestBlob = "";
+  }
+  let tamperedEncManifest = await SyncProvider.decodeEncryptedManifest(dek, tamperedEncManifestBlob);
+  let manifestUnknownOk = m => {
+    if (!(m.schemaVersion === (SyncTypes.currentSyncSchemaVersion + 1 | 0) && m.revision === 7 && Primitive_object.equal(m.encryptionKeyId, "key-1"))) {
+      return false;
+    }
+    let extra = m.unknownFields;
+    if (extra === undefined) {
+      return false;
+    }
+    if (!Primitive_object.equal(Codecs.getString(extra, "futureManifestField"), {
+        TAG: "Ok",
+        _0: "keep-manifest"
+      })) {
+      return false;
+    }
+    let raw = Stdlib_Option.map(extra["futureNested"], v => JSON.stringify(v));
+    if (raw !== undefined) {
+      return raw.includes("99");
+    } else {
+      return false;
+    }
+  };
+  let tmp$39 = false;
+  let tmp$40 = false;
+  let tmp$41;
+  tmp$41 = plainManifestRoundTrip.TAG === "Ok" && decodedEncManifest.TAG === "Ok" ? manifestUnknownOk(plainManifestRoundTrip._0) && manifestUnknownOk(decodedEncManifest._0) : false;
+  if (tmp$41 && !encManifestBlob.includes("keep-manifest") && !encManifestBlob.includes("futureManifestField") && SyncProvider.encodeManifest(futureManifestForEnc).includes("keep-manifest")) {
+    let tmp$42;
+    tmp$42 = wrongKeyEncManifest.TAG === "Ok" ? false : wrongKeyEncManifest._0.TAG === "CorruptPayload";
+    tmp$40 = tmp$42;
+  }
+  if (tmp$40) {
+    let tmp$43;
+    tmp$43 = tamperedEncManifest.TAG === "Ok" ? false : tamperedEncManifest._0.TAG === "CorruptPayload";
+    tmp$39 = tmp$43;
+  }
+  assertTrue("Manifest codecs preserve unknown fields/future schema and encrypted manifest round-trips with tamper rejection", tmp$39, "manifest unknown-field/encrypted boundary mismatch");
   let snapState = Object.fromEntries([[
       "note",
       "snapshot secret data"
@@ -990,24 +1145,24 @@ async function run() {
     state: snapState
   };
   let snapEncRes = await SyncProvider.encodeEncryptedSnapshot(dek, "key-1", snap, 3020.0);
-  let match$6 = Stdlib_Result.getOrThrow(snapEncRes, undefined);
-  let snapBlob = match$6[1];
-  let snapRef = match$6[0];
+  let match$7 = Stdlib_Result.getOrThrow(snapEncRes, undefined);
+  let snapBlob = match$7[1];
+  let snapRef = match$7[0];
   let decodedSnapRes = await SyncProvider.decodeEncryptedSnapshot(dek, snapBlob);
   let wrongKeySnapRes = await SyncProvider.decodeEncryptedSnapshot(wrongDek, snapBlob);
-  let env$2 = SyncCrypto.decodeEnvelope(snapBlob);
+  let env$4 = SyncCrypto.decodeEnvelope(snapBlob);
   let tamperedSnapBlob;
-  if (env$2.TAG === "Ok") {
-    let env$3 = env$2._0;
+  if (env$4.TAG === "Ok") {
+    let env$5 = env$4._0;
     tamperedSnapBlob = SyncCrypto.encodeEnvelope({
-      envelopeVersion: env$3.envelopeVersion,
-      protocolVersion: env$3.protocolVersion,
-      schemaVersion: env$3.schemaVersion,
-      keyId: env$3.keyId,
-      cipher: env$3.cipher,
-      nonceBase64: env$3.nonceBase64,
-      aadBase64: env$3.aadBase64,
-      ciphertextBase64: flipFirstBase64Char(env$3.ciphertextBase64)
+      envelopeVersion: env$5.envelopeVersion,
+      protocolVersion: env$5.protocolVersion,
+      schemaVersion: env$5.schemaVersion,
+      keyId: env$5.keyId,
+      cipher: env$5.cipher,
+      nonceBase64: env$5.nonceBase64,
+      aadBase64: env$5.aadBase64,
+      ciphertextBase64: flipFirstBase64Char(env$5.ciphertextBase64)
     });
   } else {
     tamperedSnapBlob = "";
@@ -1020,19 +1175,19 @@ async function run() {
   } else {
     snapshotRoundTripOk = false;
   }
-  let tmp$34 = false;
-  let tmp$35 = false;
+  let tmp$44 = false;
+  let tmp$45 = false;
   if (snapRef.snapshotId.startsWith("snap-secret-1-") && snapRef.snapshotId !== "snap-secret-1" && snapRef.checksum === SyncCodecs.computeChecksum(snapBlob) && snapRef.byteLength === snapBlob.length && !snapBlob.includes("snapshot secret data") && !snapBlob.includes("snap-secret-1") && snapshotRoundTripOk) {
-    let tmp$36;
-    tmp$36 = wrongKeySnapRes.TAG === "Ok" ? false : wrongKeySnapRes._0.TAG === "CorruptPayload";
-    tmp$35 = tmp$36;
+    let tmp$46;
+    tmp$46 = wrongKeySnapRes.TAG === "Ok" ? false : wrongKeySnapRes._0.TAG === "CorruptPayload";
+    tmp$45 = tmp$46;
   }
-  if (tmp$35) {
-    let tmp$37;
-    tmp$37 = tamperedSnapRes.TAG === "Ok" ? false : tamperedSnapRes._0.TAG === "CorruptPayload";
-    tmp$34 = tmp$37;
+  if (tmp$45) {
+    let tmp$47;
+    tmp$47 = tamperedSnapRes.TAG === "Ok" ? false : tamperedSnapRes._0.TAG === "CorruptPayload";
+    tmp$44 = tmp$47;
   }
-  assertTrue("Encrypted snapshot round-trips opaque state, derives wire snapshotId, and rejects wrong key/tamper", tmp$34, "encrypted snapshot boundary mismatch");
+  assertTrue("Encrypted snapshot round-trips opaque state, derives wire snapshotId, and rejects wrong key/tamper", tmp$44, "encrypted snapshot boundary mismatch");
   let srv = makeMockServer();
   let davA = Stdlib_Result.getOrThrow(WebDAVProvider.create({
     providerId: "webdav-e2ee",
@@ -1044,14 +1199,14 @@ async function run() {
     allowInsecureHttpForTests: false,
     conditionalUpdateFallback: "AbortOnMissingEtag"
   }, makeTransport(srv)), undefined);
-  let match$7 = await openEngine("yatl_p4_a", devAUuid);
-  let idAEngine = match$7[2];
-  let eA = match$7[1];
-  let match$8 = await openEngine("yatl_p4_b", devBUuid);
-  let eB = match$8[1];
-  let match$9 = await openEngine("yatl_p4_c", devCUuid);
-  let eC = match$9[1];
-  let sC = match$9[0];
+  let match$8 = await openEngine("yatl_p4_a", devAUuid);
+  let idAEngine = match$8[2];
+  let eA = match$8[1];
+  let match$9 = await openEngine("yatl_p4_b", devBUuid);
+  let eB = match$9[1];
+  let match$10 = await openEngine("yatl_p4_c", devCUuid);
+  let eC = match$10[1];
+  let sC = match$10[0];
   let encConfig = {
     dek: dek,
     keyId: "key-1"
@@ -1112,30 +1267,30 @@ async function run() {
       return;
     }
   });
-  let match$10 = Stdlib_Option.flatMap(batchPaths[0], p => srv.files.get(p));
-  let storedBatchBlob = match$10 !== undefined ? match$10[0] : "";
-  let match$11 = srv.files.get("/takt/manifest.enc");
-  let manifestRawAfterA = match$11 !== undefined ? match$11[0] : "";
+  let match$11 = Stdlib_Option.flatMap(batchPaths[0], p => srv.files.get(p));
+  let storedBatchBlob = match$11 !== undefined ? match$11[0] : "";
+  let match$12 = srv.files.get("/takt/manifest.enc");
+  let manifestRawAfterA = match$12 !== undefined ? match$12[0] : "";
   let manifestAfterA = SyncProvider.decodeManifest(manifestRawAfterA);
-  let tmp$38 = false;
-  let tmp$39;
+  let tmp$48 = false;
+  let tmp$49;
   if (syncA.TAG === "Ok") {
     let out = syncA._0;
-    tmp$39 = out.pushedBatches === 1 && out.pushedOperations === 3 && SyncCausality.VersionVector.get(out.state.acknowledgedVector, idAEngine) === 3;
+    tmp$49 = out.pushedBatches === 1 && out.pushedOperations === 3 && SyncCausality.VersionVector.get(out.state.acknowledgedVector, idAEngine) === 3;
   } else {
-    tmp$39 = false;
+    tmp$49 = false;
   }
-  if (tmp$39 && batchPaths.length === 1 && storedBatchBlob.length > 0 && !storedBatchBlob.includes("Encrypted alpha title") && !storedBatchBlob.includes("Encrypted beta title") && !storedBatchBlob.includes("t-1") && !storedBatchBlob.includes("takt-op-batch-v1") && storedBatchBlob.includes("\"ciphertextBase64\"")) {
-    let tmp$40;
+  if (tmp$49 && batchPaths.length === 1 && storedBatchBlob.length > 0 && !storedBatchBlob.includes("Encrypted alpha title") && !storedBatchBlob.includes("Encrypted beta title") && !storedBatchBlob.includes("t-1") && !storedBatchBlob.includes("takt-op-batch-v1") && storedBatchBlob.includes("\"ciphertextBase64\"")) {
+    let tmp$50;
     if (manifestAfterA.TAG === "Ok") {
       let m = manifestAfterA._0;
-      tmp$40 = Primitive_object.equal(m.encryptionKeyId, "key-1") && m.schemaVersion === SyncTypes.currentSyncSchemaVersion && m.batches.length === 1;
+      tmp$50 = Primitive_object.equal(m.encryptionKeyId, "key-1") && m.schemaVersion === SyncTypes.currentSyncSchemaVersion && m.batches.length === 1;
     } else {
-      tmp$40 = false;
+      tmp$50 = false;
     }
-    tmp$38 = tmp$40;
+    tmp$48 = tmp$50;
   }
-  assertTrue("Encrypted coordinator pushes one opaque batch and manifest with encryptionKeyId; plaintext never reaches WebDAV", tmp$38, "encrypted coordinator push leaked plaintext or manifest mismatch");
+  assertTrue("Encrypted coordinator pushes one opaque batch and manifest with encryptionKeyId; plaintext never reaches WebDAV", tmp$48, "encrypted coordinator push leaked plaintext or manifest mismatch");
   let davB = Stdlib_Result.getOrThrow(WebDAVProvider.create({
     providerId: "webdav-e2ee",
     baseUrl: "https://dav.example.test",
@@ -1150,19 +1305,19 @@ async function run() {
   SyncCoordinator.registerProvider(coordB, WebDAVProvider.asAdapter(davB));
   let syncB1 = await SyncCoordinator.syncProvider(coordB, "webdav-e2ee", 4020.0, undefined, undefined, Primitive_option.some(encConfig));
   let syncB2 = await SyncCoordinator.syncProvider(coordB, "webdav-e2ee", 4021.0, undefined, undefined, Primitive_option.some(encConfig));
-  let tmp$41;
+  let tmp$51;
   if (syncB1.TAG === "Ok") {
     let r1 = syncB1._0;
     if (syncB2.TAG === "Ok") {
-      let r2 = syncB2._0;
-      tmp$41 = r1.pulledBatches === 1 && r1.pulledReport.applied === 3 && r2.pulledBatches === 0 && r2.pushedBatches === 0;
+      let r2$1 = syncB2._0;
+      tmp$51 = r1.pulledBatches === 1 && r1.pulledReport.applied === 3 && r2$1.pulledBatches === 0 && r2$1.pushedBatches === 0;
     } else {
-      tmp$41 = false;
+      tmp$51 = false;
     }
   } else {
-    tmp$41 = false;
+    tmp$51 = false;
   }
-  assertTrue("Device B decrypts the WebDAV batch, converges, and repeated encrypted sync is idempotent", tmp$41 && Stdlib_Option.mapOr(eB.replayState.tasks.get("t-1"), "", t => t.title) === "Encrypted alpha updated" && Stdlib_Option.isSome(eB.replayState.tasks.get("t-2")), "encrypted Device B pull or idempotency mismatch");
+  assertTrue("Device B decrypts the WebDAV batch, converges, and repeated encrypted sync is idempotent", tmp$51 && Stdlib_Option.mapOr(eB.replayState.tasks.get("t-1"), "", t => t.title) === "Encrypted alpha updated" && Stdlib_Option.isSome(eB.replayState.tasks.get("t-2")), "encrypted Device B pull or idempotency mismatch");
   await SyncEngine.appendLocalOperation(eB, {
     TAG: "EntityUpdate",
     entityKind: "TaskEntity",
@@ -1193,9 +1348,9 @@ async function run() {
       }
     }
   }, undefined, 4030.0);
-  let match$12 = srv.files.get("/takt/manifest.enc");
-  if (match$12 !== undefined) {
-    let m$1 = SyncProvider.decodeManifest(match$12[0]);
+  let match$13 = srv.files.get("/takt/manifest.enc");
+  if (match$13 !== undefined) {
+    let m$1 = SyncProvider.decodeManifest(match$13[0]);
     if (m$1.TAG === "Ok") {
       let m$2 = m$1._0;
       let futureManifest_protocolVersion = m$2.protocolVersion;
@@ -1205,6 +1360,10 @@ async function run() {
       let futureManifest_batches = m$2.batches;
       let futureManifest_latestSnapshot = m$2.latestSnapshot;
       let futureManifest_encryptionKeyId = m$2.encryptionKeyId;
+      let futureManifest_unknownFields = Object.fromEntries([[
+          "futureManifestField",
+          "keep-manifest"
+        ]]);
       let futureManifest = {
         protocolVersion: futureManifest_protocolVersion,
         schemaVersion: futureManifest_schemaVersion,
@@ -1213,7 +1372,8 @@ async function run() {
         observedVector: futureManifest_observedVector,
         batches: futureManifest_batches,
         latestSnapshot: futureManifest_latestSnapshot,
-        encryptionKeyId: futureManifest_encryptionKeyId
+        encryptionKeyId: futureManifest_encryptionKeyId,
+        unknownFields: futureManifest_unknownFields
       };
       srv.files.set("/takt/manifest.enc", [
         SyncProvider.encodeManifest(futureManifest),
@@ -1222,8 +1382,8 @@ async function run() {
     }
   }
   let syncB3 = await SyncCoordinator.syncProvider(coordB, "webdav-e2ee", 4040.0, undefined, undefined, Primitive_option.some(encConfig));
-  let match$13 = srv.files.get("/takt/manifest.enc");
-  let manifestAfterB3 = match$13 !== undefined ? SyncProvider.decodeManifest(match$13[0]) : ({
+  let match$14 = srv.files.get("/takt/manifest.enc");
+  let manifestAfterB3 = match$14 !== undefined ? SyncProvider.decodeManifest(match$14[0]) : ({
       TAG: "Error",
       _0: {
         TAG: "CorruptPayload",
@@ -1237,27 +1397,30 @@ async function run() {
       return;
     }
   });
-  let match$14 = Stdlib_Option.flatMap(bBatchPaths[0], p => srv.files.get(p));
-  let bBatchBlob = match$14 !== undefined ? match$14[0] : "";
-  let tmp$42 = false;
-  let tmp$43;
+  let match$15 = Stdlib_Option.flatMap(bBatchPaths[0], p => srv.files.get(p));
+  let bBatchBlob = match$15 !== undefined ? match$15[0] : "";
+  let tmp$52 = false;
+  let tmp$53;
   if (syncB3.TAG === "Ok") {
     let out$1 = syncB3._0;
-    tmp$43 = out$1.pushedBatches === 1 && out$1.pushedOperations === 1;
+    tmp$53 = out$1.pushedBatches === 1 && out$1.pushedOperations === 1;
   } else {
-    tmp$43 = false;
+    tmp$53 = false;
   }
-  if (tmp$43 && bBatchPaths.length === 1 && bBatchBlob.length > 0 && !bBatchBlob.includes("B encrypted edit")) {
-    let tmp$44;
+  if (tmp$53 && bBatchPaths.length === 1 && bBatchBlob.length > 0 && !bBatchBlob.includes("B encrypted edit")) {
+    let tmp$54;
     if (manifestAfterB3.TAG === "Ok") {
       let m$3 = manifestAfterB3._0;
-      tmp$44 = m$3.schemaVersion === (SyncTypes.currentSyncSchemaVersion + 1 | 0) && Primitive_object.equal(m$3.encryptionKeyId, "key-1") && m$3.batches.length === 2;
+      tmp$54 = m$3.schemaVersion === (SyncTypes.currentSyncSchemaVersion + 1 | 0) && Primitive_object.equal(m$3.encryptionKeyId, "key-1") && m$3.batches.length === 2 && Stdlib_Option.mapOr(m$3.unknownFields, false, extra => Primitive_object.equal(Codecs.getString(extra, "futureManifestField"), {
+        TAG: "Ok",
+        _0: "keep-manifest"
+      }));
     } else {
-      tmp$44 = false;
+      tmp$54 = false;
     }
-    tmp$42 = tmp$44;
+    tmp$52 = tmp$54;
   }
-  assertTrue("Coordinator preserves newer remote schemaVersion and keeps uploaded B batch encrypted", tmp$42 && Stdlib_Option.mapOr(eB.replayState.tasks.get("t-2"), "", t => t.title) === "B encrypted edit", "newer schema preservation or encrypted B upload mismatch");
+  assertTrue("Coordinator preserves newer remote schemaVersion and keeps uploaded B batch encrypted", tmp$52 && Stdlib_Option.mapOr(eB.replayState.tasks.get("t-2"), "", t => t.title) === "B encrypted edit", "newer schema preservation or encrypted B upload mismatch");
   let davC = Stdlib_Result.getOrThrow(WebDAVProvider.create({
     providerId: "webdav-e2ee",
     baseUrl: "https://dav.example.test",
@@ -1277,8 +1440,8 @@ async function run() {
     dek: wrongDek,
     keyId: "key-1"
   }));
-  let match$15 = srv.files.get("/takt/manifest.enc");
-  let manifestAfterWrong = match$15 !== undefined ? SyncProvider.decodeManifest(match$15[0]) : ({
+  let match$16 = srv.files.get("/takt/manifest.enc");
+  let manifestAfterWrong = match$16 !== undefined ? SyncProvider.decodeManifest(match$16[0]) : ({
       TAG: "Error",
       _0: {
         TAG: "CorruptPayload",
@@ -1286,40 +1449,162 @@ async function run() {
       }
     });
   let providerStateC = await SyncStorage.loadProviderSyncState(sC, "webdav-e2ee");
-  let tmp$45 = false;
-  let tmp$46 = false;
-  let tmp$47;
+  let tmp$55 = false;
+  let tmp$56 = false;
+  let tmp$57;
   if (wrongSyncC.TAG === "Ok") {
-    tmp$47 = false;
+    tmp$57 = false;
   } else {
     let msg$1 = wrongSyncC._0.error;
-    tmp$47 = msg$1.TAG === "LockBusy" ? false : msg$1._0.includes("Decryption failed");
+    tmp$57 = msg$1.TAG === "LockBusy" ? false : msg$1._0.includes("Decryption failed");
   }
-  if (tmp$47 && eC.replayState.tasks.size === 0 && SyncCausality.VersionVector.get(eC.contiguousVector, idAEngine) === 0 && srv.files.size === fileCountBefore) {
-    let tmp$48;
-    tmp$48 = manifestAfterWrong.TAG === "Ok" ? manifestAfterWrong._0.revision === manifestRevBefore : false;
-    tmp$46 = tmp$48;
+  if (tmp$57 && eC.replayState.tasks.size === 0 && SyncCausality.VersionVector.get(eC.contiguousVector, idAEngine) === 0 && srv.files.size === fileCountBefore) {
+    let tmp$58;
+    tmp$58 = manifestAfterWrong.TAG === "Ok" ? manifestAfterWrong._0.revision === manifestRevBefore : false;
+    tmp$56 = tmp$58;
   }
-  if (tmp$46) {
-    let tmp$49;
+  if (tmp$56) {
+    let tmp$59;
     if (providerStateC.TAG === "Ok") {
       let ps = providerStateC._0;
       if (ps !== undefined && SyncCausality.VersionVector.get(ps.acknowledgedVector, idAEngine) === 0 && Stdlib_Option.isNone(ps.lastSuccessfulSync)) {
-        let match$16 = ps.status;
-        let tmp$50;
-        tmp$50 = typeof match$16 === "object";
-        tmp$49 = tmp$50;
+        let match$17 = ps.status;
+        let tmp$60;
+        tmp$60 = typeof match$17 === "object";
+        tmp$59 = tmp$60;
       } else {
-        tmp$49 = false;
+        tmp$59 = false;
       }
     } else {
-      tmp$49 = false;
+      tmp$59 = false;
     }
-    tmp$45 = tmp$49;
+    tmp$55 = tmp$59;
   }
-  assertTrue("Wrong DEK fails cleanly without mutating local state, advancing sync metadata, or changing remote storage", tmp$45, "wrong-key sync failure safety violated");
-  Storage.close(match$7[0]);
+  assertTrue("Wrong DEK fails cleanly without mutating local state, advancing sync metadata, or changing remote storage", tmp$55, "wrong-key sync failure safety violated");
+  let retryCoordSrv = makeMockServer();
+  let baseRetryCoordTransport = makeTransport(retryCoordSrv);
+  let rejectFirstManifestPut = {
+    contents: true
+  };
+  let flakyRetryTransport = async req => {
+    let match = req.method;
+    let isManifestPut;
+    isManifestPut = match === "PUT" ? urlToPath(req.url) === "/takt/manifest.enc" : false;
+    if (isManifestPut && rejectFirstManifestPut.contents) {
+      rejectFirstManifestPut.contents = false;
+      return {
+        TAG: "Ok",
+        _0: {
+          status: 412,
+          headers: {},
+          body: "Precondition Failed"
+        }
+      };
+    } else {
+      return await baseRetryCoordTransport(req);
+    }
+  };
+  let davRetryCoord = Stdlib_Result.getOrThrow(WebDAVProvider.create({
+    providerId: "webdav-retry-coord",
+    baseUrl: "https://dav.example.test",
+    username: "alice",
+    password: "secret-password",
+    rootPath: "/takt",
+    requireHttps: true,
+    allowInsecureHttpForTests: false,
+    conditionalUpdateFallback: "AbortOnMissingEtag"
+  }, flakyRetryTransport), undefined);
+  let match$18 = await openEngine("yatl_p4_retry_coord", devCUuid);
+  let eRetry = match$18[1];
+  await SyncEngine.appendLocalOperation(eRetry, {
+    TAG: "EntityCreate",
+    entityKind: "TaskEntity",
+    entityId: "t-retry",
+    data: Codecs.encodeTask(makeTask("t-retry", "Retry encrypted title")),
+    position: "V",
+    containerKey: "date:2026-12-20"
+  }, undefined, 4060.0);
+  let coordRetry = SyncCoordinator.create(eRetry);
+  SyncCoordinator.registerProvider(coordRetry, WebDAVProvider.asAdapter(davRetryCoord));
+  let syncRetry = await SyncCoordinator.syncProvider(coordRetry, "webdav-retry-coord", 4070.0, undefined, undefined, Primitive_option.some(encConfig));
+  let match$19 = retryCoordSrv.files.get("/takt/manifest.enc");
+  let manifestRetryRaw = match$19 !== undefined ? SyncProvider.decodeManifest(match$19[0]) : ({
+      TAG: "Error",
+      _0: {
+        TAG: "CorruptPayload",
+        _0: "manifest missing"
+      }
+    });
+  let retryCoordBatchHeadCount = {
+    contents: 0
+  };
+  retryCoordSrv.requests.forEach(req => {
+    let match = req.method;
+    let isBatchHead;
+    isBatchHead = match === "HEAD" ? req.url.includes("/operations/") : false;
+    if (isBatchHead) {
+      retryCoordBatchHeadCount.contents = retryCoordBatchHeadCount.contents + 1 | 0;
+      return;
+    }
+  });
+  let retryCoordPullRes;
+  if (manifestRetryRaw.TAG === "Ok") {
+    let m$4 = manifestRetryRaw._0;
+    retryCoordPullRes = m$4.batches.length === 1 ? await WebDAVProvider.pullBatch(davRetryCoord, m$4.batches[0]) : ({
+        TAG: "Error",
+        _0: {
+          TAG: "CorruptPayload",
+          _0: "manifest batch missing"
+        }
+      });
+  } else {
+    retryCoordPullRes = {
+      TAG: "Error",
+      _0: {
+        TAG: "CorruptPayload",
+        _0: "manifest batch missing"
+      }
+    };
+  }
+  let retryCoordDecoded;
+  retryCoordDecoded = retryCoordPullRes.TAG === "Ok" ? await SyncProvider.decodeEncryptedOperationBatch(dek, retryCoordPullRes._0) : ({
+      TAG: "Error",
+      _0: {
+        TAG: "CorruptPayload",
+        _0: "pull failed"
+      }
+    });
+  let tmp$61 = false;
+  let tmp$62 = false;
+  if (!rejectFirstManifestPut.contents) {
+    let tmp$63;
+    if (syncRetry.TAG === "Ok") {
+      let out$2 = syncRetry._0;
+      tmp$63 = out$2.pushedBatches === 1 && out$2.pushedOperations === 1;
+    } else {
+      tmp$63 = false;
+    }
+    tmp$62 = tmp$63;
+  }
+  if (tmp$62 && retryCoordBatchHeadCount.contents === 1) {
+    let tmp$64;
+    if (manifestRetryRaw.TAG === "Ok") {
+      let m$5 = manifestRetryRaw._0;
+      if (retryCoordPullRes.TAG === "Ok" && retryCoordDecoded.TAG === "Ok") {
+        let batch$2 = retryCoordDecoded._0;
+        tmp$64 = Primitive_object.equal(m$5.encryptionKeyId, "key-1") && m$5.batches[0].wireChecksum === SyncCodecs.computeChecksum(retryCoordPullRes._0) && Primitive_object.equal(batch$2.deviceId, Stdlib_Result.getOrThrow(SyncTypes.DeviceId.fromString(devCUuid), undefined)) && batch$2.operations.length === 1;
+      } else {
+        tmp$64 = false;
+      }
+    } else {
+      tmp$64 = false;
+    }
+    tmp$61 = tmp$64;
+  }
+  assertTrue("Encrypted coordinator retry after manifest conflict reuses first uploaded wire ref", tmp$61, "coordinator encrypted manifest-conflict retry mismatch");
+  Storage.close(match$18[0]);
   Storage.close(match$8[0]);
+  Storage.close(match$9[0]);
   Storage.close(sC);
   return {
     passed: passed.contents,

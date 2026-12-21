@@ -85,7 +85,15 @@ function encodeBatchRef(b) {
     ],
     [
       "checksum",
-      b.checksum
+      b.wireChecksum
+    ],
+    [
+      "contentChecksum",
+      b.contentChecksum
+    ],
+    [
+      "wireChecksum",
+      b.wireChecksum
     ],
     [
       "uploadedAt",
@@ -108,7 +116,9 @@ function decodeBatchRef(json) {
   let match$3 = Codecs.getInt(obj, "toSequence");
   let match$4 = Codecs.getInt(obj, "byteLength");
   let match$5 = Codecs.getString(obj, "checksum");
-  let match$6 = Codecs.getFloat(obj, "uploadedAt");
+  let match$6 = Codecs.getOptString(obj, "contentChecksum");
+  let match$7 = Codecs.getOptString(obj, "wireChecksum");
+  let match$8 = Codecs.getFloat(obj, "uploadedAt");
   if (match.TAG !== "Ok") {
     return {
       TAG: "Error",
@@ -143,44 +153,58 @@ function decodeBatchRef(json) {
     };
   }
   let byteLength = match$4._0;
-  if (match$5.TAG === "Ok") {
-    if (match$6.TAG === "Ok") {
-      if (isSafePathSegment(batchId)) {
-        if (fromSequence < 1 || toSequence < fromSequence || byteLength < 0) {
-          return {
-            TAG: "Error",
-            _0: `Invalid batch sequence range ` + fromSequence.toString() + `..` + toSequence.toString() + `.`
-          };
-        } else {
-          return {
-            TAG: "Ok",
-            _0: {
-              batchId: batchId,
-              deviceId: match$1._0,
-              fromSequence: fromSequence,
-              toSequence: toSequence,
-              byteLength: byteLength,
-              checksum: match$5._0,
-              uploadedAt: match$6._0
-            }
-          };
-        }
-      } else {
-        return {
-          TAG: "Error",
-          _0: `Invalid batchId "` + batchId + `": must be a single safe path segment.`
-        };
-      }
-    } else {
+  if (match$5.TAG !== "Ok") {
+    return {
+      TAG: "Error",
+      _0: match$5._0
+    };
+  }
+  if (match$6.TAG !== "Ok") {
+    return {
+      TAG: "Error",
+      _0: match$6._0
+    };
+  }
+  if (match$7.TAG !== "Ok") {
+    return {
+      TAG: "Error",
+      _0: match$7._0
+    };
+  }
+  if (match$8.TAG !== "Ok") {
+    return {
+      TAG: "Error",
+      _0: match$8._0
+    };
+  }
+  let wireChecksum = Stdlib_Option.getOr(match$7._0, match$5._0);
+  let contentChecksum = Stdlib_Option.getOr(match$6._0, wireChecksum);
+  if (isSafePathSegment(batchId)) {
+    if (fromSequence < 1 || toSequence < fromSequence || byteLength < 0) {
       return {
         TAG: "Error",
-        _0: match$6._0
+        _0: `Invalid batch sequence range ` + fromSequence.toString() + `..` + toSequence.toString() + `.`
+      };
+    } else {
+      return {
+        TAG: "Ok",
+        _0: {
+          batchId: batchId,
+          deviceId: match$1._0,
+          fromSequence: fromSequence,
+          toSequence: toSequence,
+          byteLength: byteLength,
+          checksum: wireChecksum,
+          contentChecksum: contentChecksum,
+          wireChecksum: wireChecksum,
+          uploadedAt: match$8._0
+        }
       };
     }
   } else {
     return {
       TAG: "Error",
-      _0: match$5._0
+      _0: `Invalid batchId "` + batchId + `": must be a single safe path segment.`
     };
   }
 }
@@ -298,6 +322,17 @@ function decodeSnapshotRef(json) {
   }
 }
 
+let knownManifestFields = [
+  "protocolVersion",
+  "schemaVersion",
+  "revision",
+  "updatedAt",
+  "observedVector",
+  "batches",
+  "latestSnapshot",
+  "encryptionKeyId"
+];
+
 function encodeManifest(m) {
   let s = m.latestSnapshot;
   let obj = Object.fromEntries([
@@ -334,6 +369,15 @@ function encodeManifest(m) {
       Codecs.optStrToJson(m.encryptionKeyId)
     ]
   ]);
+  let extra = m.unknownFields;
+  if (extra !== undefined) {
+    Stdlib_Dict.forEachWithKey(extra, (v, k) => {
+      if (!knownManifestFields.includes(k)) {
+        obj[k] = v;
+        return;
+      }
+    });
+  }
   return JSON.stringify(obj);
 }
 
@@ -475,21 +519,7 @@ function decodeManifest(raw) {
       _0: undefined
     };
   }
-  if (snapRes.TAG === "Ok") {
-    return {
-      TAG: "Ok",
-      _0: {
-        protocolVersion: protocolVersion,
-        schemaVersion: match$1._0,
-        revision: match$2._0,
-        updatedAt: match$3._0,
-        observedVector: match$4._0,
-        batches: match$5._0,
-        latestSnapshot: snapRes._0,
-        encryptionKeyId: match$6._0
-      }
-    };
-  } else {
+  if (snapRes.TAG !== "Ok") {
     return {
       TAG: "Error",
       _0: {
@@ -498,6 +528,31 @@ function decodeManifest(raw) {
       }
     };
   }
+  let extra = {};
+  let hasExtra = {
+    contents: false
+  };
+  Stdlib_Dict.forEachWithKey(obj, (v, k) => {
+    if (!knownManifestFields.includes(k)) {
+      extra[k] = v;
+      hasExtra.contents = true;
+      return;
+    }
+  });
+  return {
+    TAG: "Ok",
+    _0: {
+      protocolVersion: protocolVersion,
+      schemaVersion: match$1._0,
+      revision: match$2._0,
+      updatedAt: match$3._0,
+      observedVector: match$4._0,
+      batches: match$5._0,
+      latestSnapshot: snapRes._0,
+      encryptionKeyId: match$6._0,
+      unknownFields: hasExtra.contents ? extra : undefined
+    }
+  };
 }
 
 function makeBatchId(deviceId, fromSequence, toSequence, checksum) {
@@ -787,6 +842,8 @@ function encodeOperationBatch(deviceId, ops, now) {
         toSequence: batch.toSequence,
         byteLength: blob.length,
         checksum: checksum,
+        contentChecksum: checksum,
+        wireChecksum: checksum,
         uploadedAt: now
       },
       blob
@@ -876,6 +933,7 @@ async function encodeEncryptedOperationBatchFromBatch(dek, keyId, batch, now) {
     };
   }
   let plainBlob = encodeOperationBatchJson(batch);
+  let contentChecksum = SyncCodecs.computeChecksum(plainBlob);
   let err = await SyncCrypto.encrypt(dek, keyId, plainBlob, "takt-op-batch-v1", undefined);
   if (err.TAG !== "Ok") {
     return {
@@ -884,8 +942,8 @@ async function encodeEncryptedOperationBatchFromBatch(dek, keyId, batch, now) {
     };
   }
   let blob = SyncCrypto.encodeEnvelope(err._0);
-  let checksum = SyncCodecs.computeChecksum(blob);
-  let batchId = makeBatchId(batch.deviceId, batch.fromSequence, batch.toSequence, checksum);
+  let wireChecksum = SyncCodecs.computeChecksum(blob);
+  let batchId = makeBatchId(batch.deviceId, batch.fromSequence, batch.toSequence, contentChecksum);
   return {
     TAG: "Ok",
     _0: [
@@ -895,7 +953,9 @@ async function encodeEncryptedOperationBatchFromBatch(dek, keyId, batch, now) {
         fromSequence: batch.fromSequence,
         toSequence: batch.toSequence,
         byteLength: blob.length,
-        checksum: checksum,
+        checksum: wireChecksum,
+        contentChecksum: contentChecksum,
+        wireChecksum: wireChecksum,
         uploadedAt: now
       },
       blob
@@ -1042,6 +1102,41 @@ async function decodeEncryptedSnapshot(dek, raw) {
   }
 }
 
+async function encodeEncryptedManifest(dek, keyId, manifest) {
+  let plainBlob = encodeManifest(manifest);
+  let err = await SyncCrypto.encrypt(dek, keyId, plainBlob, "takt-manifest-v1", undefined);
+  if (err.TAG === "Ok") {
+    return {
+      TAG: "Ok",
+      _0: SyncCrypto.encodeEnvelope(err._0)
+    };
+  } else {
+    return {
+      TAG: "Error",
+      _0: SyncCrypto.cryptoErrorToString(err._0)
+    };
+  }
+}
+
+async function decodeEncryptedManifest(dek, raw) {
+  let err = SyncCrypto.decodeEnvelope(raw);
+  if (err.TAG !== "Ok") {
+    return {
+      TAG: "Error",
+      _0: cryptoErrorToProviderError(err._0)
+    };
+  }
+  let err$1 = await SyncCrypto.decrypt(dek, err._0, undefined);
+  if (err$1.TAG === "Ok") {
+    return decodeManifest(err$1._0);
+  } else {
+    return {
+      TAG: "Error",
+      _0: cryptoErrorToProviderError(err$1._0)
+    };
+  }
+}
+
 export {
   providerErrorToMessage,
   isRetryableError,
@@ -1050,6 +1145,7 @@ export {
   decodeBatchRef,
   encodeSnapshotRef,
   decodeSnapshotRef,
+  knownManifestFields,
   encodeManifest,
   decodeManifest,
   makeBatchId,
@@ -1066,5 +1162,7 @@ export {
   decodeEncryptedOperationBatchRaw,
   encodeEncryptedSnapshot,
   decodeEncryptedSnapshot,
+  encodeEncryptedManifest,
+  decodeEncryptedManifest,
 }
 /* SyncCrypto Not a pure module */

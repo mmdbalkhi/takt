@@ -220,6 +220,7 @@ let makeManifest = (~revision: int): SyncProvider.manifest => {
   batches: [],
   latestSnapshot: None,
   encryptionKeyId: None,
+  unknownFields: None,
 }
 
 let mkOp = (
@@ -413,13 +414,16 @@ let run = async () => {
     "unsupported conditional header fallback mismatch",
   )
 
+  let rejectChecksum = SyncCodecs.computeChecksum("x")
   let rejectBatchRef: SyncProvider.remoteBatchRef = {
     batchId: "batch-reject-test",
     deviceId: DeviceId.fromString(devAUuid)->Result.getOrThrow,
     fromSequence: 1,
     toSequence: 1,
     byteLength: 1,
-    checksum: SyncCodecs.computeChecksum("x"),
+    checksum: rejectChecksum,
+    contentChecksum: rejectChecksum,
+    wireChecksum: rejectChecksum,
     uploadedAt: 1.0,
   }
   let rejectBatchPush = await WebDAVProvider.pushBatch(

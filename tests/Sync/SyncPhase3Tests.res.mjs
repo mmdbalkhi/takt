@@ -295,7 +295,8 @@ function makeManifest(revision) {
     observedVector: SyncCausality.VersionVector.empty(),
     batches: [],
     latestSnapshot: undefined,
-    encryptionKeyId: undefined
+    encryptionKeyId: undefined,
+    unknownFields: undefined
   };
 }
 
@@ -369,7 +370,8 @@ async function run() {
         observedVector: init.observedVector,
         batches: init.batches,
         latestSnapshot: init.latestSnapshot,
-        encryptionKeyId: init.encryptionKeyId
+        encryptionKeyId: init.encryptionKeyId,
+        unknownFields: init.unknownFields
       },
       expectedRevision: 1,
       ifMatchEtag: condEtag
@@ -459,15 +461,17 @@ async function run() {
     tmp$1 = tmp$2;
   }
   assertTrue("Unsupported conditional headers: AbortOnMissingEtag never writes; VerifyThenWrite writes only when revision is unchanged", tmp$1, "unsupported conditional header fallback mismatch");
+  let rejectChecksum = SyncCodecs.computeChecksum("x");
   let rejectBatchRef_deviceId = Stdlib_Result.getOrThrow(SyncTypes.DeviceId.fromString(devAUuid), undefined);
-  let rejectBatchRef_checksum = SyncCodecs.computeChecksum("x");
   let rejectBatchRef = {
     batchId: "batch-reject-test",
     deviceId: rejectBatchRef_deviceId,
     fromSequence: 1,
     toSequence: 1,
     byteLength: 1,
-    checksum: rejectBatchRef_checksum,
+    checksum: rejectChecksum,
+    contentChecksum: rejectChecksum,
+    wireChecksum: rejectChecksum,
     uploadedAt: 1.0
   };
   let rejectBatchPush = await WebDAVProvider.pushBatch(davRejectAbort, rejectBatchRef, "x");
@@ -480,14 +484,15 @@ async function run() {
   }
   assertTrue("Unsupported conditional batch upload fails explicitly without writing the immutable batch", tmp$3, "unsupported conditional batch upload mismatch");
   let unsafeBatchRef_deviceId = rejectBatchRef_deviceId;
-  let unsafeBatchRef_checksum = rejectBatchRef_checksum;
   let unsafeBatchRef = {
     batchId: "../escape",
     deviceId: unsafeBatchRef_deviceId,
     fromSequence: 1,
     toSequence: 1,
     byteLength: 1,
-    checksum: unsafeBatchRef_checksum,
+    checksum: rejectChecksum,
+    contentChecksum: rejectChecksum,
+    wireChecksum: rejectChecksum,
     uploadedAt: 1.0
   };
   let unsafeSnapshotRef_coveredVector = SyncCausality.VersionVector.empty();
@@ -749,6 +754,7 @@ async function run() {
     let bumped_batches = m$1.batches;
     let bumped_latestSnapshot = m$1.latestSnapshot;
     let bumped_encryptionKeyId = m$1.encryptionKeyId;
+    let bumped_unknownFields = m$1.unknownFields;
     let bumped = {
       protocolVersion: bumped_protocolVersion,
       schemaVersion: bumped_schemaVersion,
@@ -757,7 +763,8 @@ async function run() {
       observedVector: bumped_observedVector,
       batches: bumped_batches,
       latestSnapshot: bumped_latestSnapshot,
-      encryptionKeyId: bumped_encryptionKeyId
+      encryptionKeyId: bumped_encryptionKeyId,
+      unknownFields: bumped_unknownFields
     };
     srv1.files.set("/takt/manifest.enc", [
       SyncProvider.encodeManifest(bumped),
@@ -808,7 +815,8 @@ async function run() {
       observedVector: initialManifest.observedVector,
       batches: initialManifest.batches,
       latestSnapshot: initialManifest.latestSnapshot,
-      encryptionKeyId: initialManifest.encryptionKeyId
+      encryptionKeyId: initialManifest.encryptionKeyId,
+      unknownFields: initialManifest.unknownFields
     },
     expectedRevision: 1,
     ifMatchEtag: undefined
@@ -822,7 +830,8 @@ async function run() {
       observedVector: initialManifest.observedVector,
       batches: initialManifest.batches,
       latestSnapshot: initialManifest.latestSnapshot,
-      encryptionKeyId: initialManifest.encryptionKeyId
+      encryptionKeyId: initialManifest.encryptionKeyId,
+      unknownFields: initialManifest.unknownFields
     },
     expectedRevision: 1,
     ifMatchEtag: undefined
@@ -836,7 +845,8 @@ async function run() {
       observedVector: initialManifest.observedVector,
       batches: initialManifest.batches,
       latestSnapshot: initialManifest.latestSnapshot,
-      encryptionKeyId: initialManifest.encryptionKeyId
+      encryptionKeyId: initialManifest.encryptionKeyId,
+      unknownFields: initialManifest.unknownFields
     },
     expectedRevision: 1,
     ifMatchEtag: undefined

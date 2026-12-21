@@ -651,18 +651,81 @@ async function pullBatch(provider, batchRef) {
     }
   }
   let actualChecksum = SyncCodecs.computeChecksum(res.body);
-  if (actualChecksum !== batchRef.checksum) {
+  if (actualChecksum !== batchRef.wireChecksum) {
     return {
       TAG: "Error",
       _0: {
         TAG: "CorruptPayload",
-        _0: `Batch "` + batchRef.batchId + `" checksum mismatch (expected ` + batchRef.checksum + `, got ` + actualChecksum + `).`
+        _0: `Batch "` + batchRef.batchId + `" wire checksum mismatch (expected ` + batchRef.wireChecksum + `, got ` + actualChecksum + `).`
       }
     };
   } else {
     return {
       TAG: "Ok",
       _0: res.body
+    };
+  }
+}
+
+async function handleExistingBatch(provider, batchRef, path) {
+  let e = await send(provider, "GET", path, undefined, undefined);
+  if (e.TAG !== "Ok") {
+    return {
+      TAG: "Error",
+      _0: e._0
+    };
+  }
+  let res = e._0;
+  if (!(res.status >= 200 && res.status < 300)) {
+    if (res.status === 404) {
+      return {
+        TAG: "Error",
+        _0: {
+          TAG: "Unavailable",
+          _0: `Batch "` + batchRef.batchId + `" disappeared while verifying existing upload.`
+        }
+      };
+    } else {
+      return {
+        TAG: "Error",
+        _0: mapStatusError(res.status, res)
+      };
+    }
+  }
+  let actualChecksum = SyncCodecs.computeChecksum(res.body);
+  if (actualChecksum === batchRef.wireChecksum) {
+    return {
+      TAG: "Ok",
+      _0: {
+        batchRef: batchRef,
+        alreadyExisted: true
+      }
+    };
+  } else if (batchRef.contentChecksum === batchRef.wireChecksum) {
+    return {
+      TAG: "Error",
+      _0: {
+        TAG: "CorruptPayload",
+        _0: `Batch "` + batchRef.batchId + `" wire checksum mismatch (expected ` + batchRef.wireChecksum + `, got ` + actualChecksum + `).`
+      }
+    };
+  } else {
+    return {
+      TAG: "Ok",
+      _0: {
+        batchRef: {
+          batchId: batchRef.batchId,
+          deviceId: batchRef.deviceId,
+          fromSequence: batchRef.fromSequence,
+          toSequence: batchRef.toSequence,
+          byteLength: res.body.length,
+          checksum: actualChecksum,
+          contentChecksum: batchRef.contentChecksum,
+          wireChecksum: actualChecksum,
+          uploadedAt: batchRef.uploadedAt
+        },
+        alreadyExisted: true
+      }
     };
   }
 }
@@ -674,6 +737,15 @@ async function pushBatch(provider, batchRef, blob) {
       _0: {
         TAG: "CorruptPayload",
         _0: `Invalid batchId "` + batchRef.batchId + `".`
+      }
+    };
+  }
+  if (SyncCodecs.computeChecksum(blob) !== batchRef.wireChecksum) {
+    return {
+      TAG: "Error",
+      _0: {
+        TAG: "CorruptPayload",
+        _0: `Batch "` + batchRef.batchId + `" upload blob does not match its wire checksum.`
       }
     };
   }
@@ -694,21 +766,7 @@ async function pushBatch(provider, batchRef, blob) {
   }
   let headRes = e$1._0;
   if (headRes.status >= 200 && headRes.status < 300) {
-    let e$2 = await pullBatch(provider, batchRef);
-    if (e$2.TAG === "Ok") {
-      return {
-        TAG: "Ok",
-        _0: {
-          batchRef: batchRef,
-          alreadyExisted: true
-        }
-      };
-    } else {
-      return {
-        TAG: "Error",
-        _0: e$2._0
-      };
-    }
+    return await handleExistingBatch(provider, batchRef, path);
   }
   if (headRes.status !== 404) {
     return {
@@ -716,7 +774,7 @@ async function pushBatch(provider, batchRef, blob) {
       _0: mapStatusError(headRes.status, headRes)
     };
   }
-  let e$3 = await send(provider, "PUT", path, [
+  let e$2 = await send(provider, "PUT", path, [
     [
       "Content-Type",
       "application/octet-stream"
@@ -726,13 +784,13 @@ async function pushBatch(provider, batchRef, blob) {
       "*"
     ]
   ], Primitive_option.some(blob));
-  if (e$3.TAG !== "Ok") {
+  if (e$2.TAG !== "Ok") {
     return {
       TAG: "Error",
-      _0: e$3._0
+      _0: e$2._0
     };
   }
-  let putRes = e$3._0;
+  let putRes = e$2._0;
   if (putRes.status >= 200 && putRes.status < 300) {
     return {
       TAG: "Ok",
@@ -741,36 +799,20 @@ async function pushBatch(provider, batchRef, blob) {
         alreadyExisted: false
       }
     };
-  }
-  if (putRes.status !== 412) {
-    if (putRes.status === 400 || putRes.status === 501) {
-      return {
-        TAG: "Error",
-        _0: {
-          TAG: "ConditionalWriteUnsupported",
-          _0: `WebDAV server rejected conditional batch upload (HTTP ` + putRes.status.toString() + `).`
-        }
-      };
-    } else {
-      return {
-        TAG: "Error",
-        _0: mapStatusError(putRes.status, putRes)
-      };
-    }
-  }
-  let e$4 = await pullBatch(provider, batchRef);
-  if (e$4.TAG === "Ok") {
+  } else if (putRes.status === 412) {
+    return await handleExistingBatch(provider, batchRef, path);
+  } else if (putRes.status === 400 || putRes.status === 501) {
     return {
-      TAG: "Ok",
+      TAG: "Error",
       _0: {
-        batchRef: batchRef,
-        alreadyExisted: true
+        TAG: "ConditionalWriteUnsupported",
+        _0: `WebDAV server rejected conditional batch upload (HTTP ` + putRes.status.toString() + `).`
       }
     };
   } else {
     return {
       TAG: "Error",
-      _0: e$4._0
+      _0: mapStatusError(putRes.status, putRes)
     };
   }
 }
@@ -942,6 +984,7 @@ export {
   pushManifestWithVerifyFallback,
   pushManifest,
   pullBatch,
+  handleExistingBatch,
   pushBatch,
   pullSnapshot,
   pushSnapshot,

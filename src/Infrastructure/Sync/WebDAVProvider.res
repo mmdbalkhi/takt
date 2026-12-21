@@ -502,10 +502,10 @@ let pullBatch = async (provider: t, ~batchRef: SyncProvider.remoteBatchRef): res
     | Ok(res) =>
       if res.status >= 200 && res.status < 300 {
         let actualChecksum = SyncCodecs.computeChecksum(res.body)
-        if actualChecksum != batchRef.checksum {
+        if actualChecksum != batchRef.wireChecksum {
           Error(
             SyncProvider.CorruptPayload(
-              `Batch "${batchRef.batchId}" checksum mismatch (expected ${batchRef.checksum}, got ${actualChecksum}).`,
+              `Batch "${batchRef.batchId}" wire checksum mismatch (expected ${batchRef.wireChecksum}, got ${actualChecksum}).`,
             ),
           )
         } else {
@@ -519,6 +519,50 @@ let pullBatch = async (provider: t, ~batchRef: SyncProvider.remoteBatchRef): res
     }
   }
 
+// Existing immutable batch path. Plaintext batches are deterministic so a checksum
+// mismatch means corruption/divergence. Encrypted batches can differ in wire bytes
+// for the same logical content (fresh nonce); accept the stored bytes and return a
+// ref carrying the stored wire checksum so later pulls verify the real bytes.
+let handleExistingBatch = async (
+  provider: t,
+  ~batchRef: SyncProvider.remoteBatchRef,
+  ~path: string,
+): result<SyncProvider.pushBatchResult, SyncProvider.providerError> =>
+  switch await send(provider, ~method=GET, ~path) {
+  | Error(e) => Error(e)
+  | Ok(res) =>
+    if res.status >= 200 && res.status < 300 {
+      let actualChecksum = SyncCodecs.computeChecksum(res.body)
+      if actualChecksum == batchRef.wireChecksum {
+        Ok({batchRef, alreadyExisted: true})
+      } else if batchRef.contentChecksum == batchRef.wireChecksum {
+        Error(
+          SyncProvider.CorruptPayload(
+            `Batch "${batchRef.batchId}" wire checksum mismatch (expected ${batchRef.wireChecksum}, got ${actualChecksum}).`,
+          ),
+        )
+      } else {
+        Ok({
+          batchRef: {
+            ...batchRef,
+            byteLength: String.length(res.body),
+            checksum: actualChecksum,
+            wireChecksum: actualChecksum,
+          },
+          alreadyExisted: true,
+        })
+      }
+    } else if res.status == 404 {
+      Error(
+        SyncProvider.Unavailable(
+          `Batch "${batchRef.batchId}" disappeared while verifying existing upload.`,
+        ),
+      )
+    } else {
+      Error(mapStatusError(res.status, res))
+    }
+  }
+
 let pushBatch = async (
   provider: t,
   ~batchRef: SyncProvider.remoteBatchRef,
@@ -526,6 +570,12 @@ let pushBatch = async (
 ): result<SyncProvider.pushBatchResult, SyncProvider.providerError> =>
   if !SyncProvider.isSafePathSegment(batchRef.batchId) {
     Error(SyncProvider.CorruptPayload(`Invalid batchId "${batchRef.batchId}".`))
+  } else if SyncCodecs.computeChecksum(blob) != batchRef.wireChecksum {
+    Error(
+      SyncProvider.CorruptPayload(
+        `Batch "${batchRef.batchId}" upload blob does not match its wire checksum.`,
+      ),
+    )
   } else {
     switch await ensureLayout(provider, ~deviceId=Some(batchRef.deviceId)) {
     | Error(e) => Error(e)
@@ -539,11 +589,8 @@ let pushBatch = async (
       switch await send(provider, ~method=HEAD, ~path) {
       | Error(e) => Error(e)
       | Ok(headRes) if headRes.status >= 200 && headRes.status < 300 =>
-        // Immutable batch already stored: verify checksum via GET to guarantee idempotency integrity.
-        switch await pullBatch(provider, ~batchRef) {
-        | Ok(_) => Ok({batchRef, alreadyExisted: true})
-        | Error(e) => Error(e)
-        }
+        // Immutable batch already stored: verify existing wire bytes and logical identity.
+        await handleExistingBatch(provider, ~batchRef, ~path)
       | Ok(headRes) if headRes.status == 404 =>
         switch await send(
           provider,
@@ -557,11 +604,8 @@ let pushBatch = async (
           if putRes.status >= 200 && putRes.status < 300 {
             Ok({batchRef, alreadyExisted: false})
           } else if putRes.status == 412 {
-            // Concurrent identical immutable upload won the race: verify integrity.
-            switch await pullBatch(provider, ~batchRef) {
-            | Ok(_) => Ok({batchRef, alreadyExisted: true})
-            | Error(e) => Error(e)
-            }
+            // Concurrent immutable upload won the race: verify existing bytes/identity.
+            await handleExistingBatch(provider, ~batchRef, ~path)
           } else if putRes.status == 400 || putRes.status == 501 {
             // Immutable batches cannot be safely written without a precondition.
             Error(

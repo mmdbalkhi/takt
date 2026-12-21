@@ -816,6 +816,14 @@ let run = async () => {
     ~ops=[],
     ~now=3000.0,
   )
+  let legacyBatchRefJson = switch JSON.Decode.object(SyncProvider.encodeBatchRef(encBatchRef)) {
+  | Some(obj) =>
+    Dict.delete(obj, "contentChecksum")->ignore
+    Dict.delete(obj, "wireChecksum")->ignore
+    JSON.Encode.object(obj)
+  | None => JSON.Encode.null
+  }
+  let legacyBatchRefDecoded = SyncProvider.decodeBatchRef(legacyBatchRefJson)
   let mixedEncBatch = await SyncProvider.encodeEncryptedOperationBatch(
     ~dek,
     ~keyId="key-1",
@@ -825,12 +833,16 @@ let run = async () => {
   )
 
   assertTrue(
-    "Encrypted operation batch hides plaintext, uses fresh nonces, round-trips, and rejects wrong key/tamper/empty/cross-device",
+    "Encrypted operation batch hides plaintext, separates logical batchId/contentChecksum from wireChecksum, round-trips, and rejects wrong key/tamper/empty/cross-device",
     encBatchRef.fromSequence == 1 &&
     encBatchRef.toSequence == 2 &&
-    encBatchRef.checksum == SyncCodecs.computeChecksum(encBatchBlob) &&
+    encBatchRef.wireChecksum == SyncCodecs.computeChecksum(encBatchBlob) &&
+    encBatchRef.checksum == encBatchRef.wireChecksum &&
+    encBatchRef.contentChecksum != encBatchRef.wireChecksum &&
     encBatchRef.byteLength == String.length(encBatchBlob) &&
-    encBatchRef.batchId != encBatchRef2.batchId &&
+    encBatchRef.batchId == encBatchRef2.batchId &&
+    encBatchRef.contentChecksum == encBatchRef2.contentChecksum &&
+    encBatchRef.wireChecksum != encBatchRef2.wireChecksum &&
     encBatchBlob != encBatchBlob2 &&
     !String.includes(encBatchBlob, "Secret alpha title") &&
     !String.includes(encBatchBlob, "Secret beta title") &&
@@ -853,9 +865,80 @@ let run = async () => {
     | Error(SyncProvider.CorruptPayload(_)) => true
     | _ => false
     } &&
+    switch legacyBatchRefDecoded {
+    | Ok(legacy) =>
+      legacy.contentChecksum == encBatchRef.wireChecksum &&
+      legacy.wireChecksum == encBatchRef.wireChecksum &&
+      legacy.checksum == encBatchRef.wireChecksum
+    | Error(_) => false
+    } &&
     Result.isError(emptyEncBatch) &&
     Result.isError(mixedEncBatch),
     "encrypted operation batch boundary mismatch",
+  )
+
+  // 6b. WebDAV retry: re-encrypted same logical batch reuses existing wire bytes and checksum
+  let retrySrv = makeMockServer()
+  let retryDav = WebDAVProvider.create(
+    ~config=makeCfg(~providerId="webdav-retry"),
+    ~transport=makeTransport(retrySrv),
+  )->Result.getOrThrow
+  let firstPushRes = await WebDAVProvider.pushBatch(
+    retryDav,
+    ~batchRef=encBatchRef,
+    ~blob=encBatchBlob,
+  )
+  let secondPushRes = await WebDAVProvider.pushBatch(
+    retryDav,
+    ~batchRef=encBatchRef2,
+    ~blob=encBatchBlob2,
+  )
+  let retryBatchPath = `/takt/operations/${devAUuid}/${encBatchRef.batchId}.enc`
+  let storedRetryBlob = switch Map.get(retrySrv.files, retryBatchPath) {
+  | Some((body, _)) => body
+  | None => ""
+  }
+  let pulledMergedRes = switch secondPushRes {
+  | Ok(res) => await WebDAVProvider.pullBatch(retryDav, ~batchRef=res.batchRef)
+  | Error(e) => Error(e)
+  }
+  let pulledStaleRes = await WebDAVProvider.pullBatch(retryDav, ~batchRef=encBatchRef2)
+  let mismatchBlobPush = await WebDAVProvider.pushBatch(
+    retryDav,
+    ~batchRef=encBatchRef,
+    ~blob=encBatchBlob2,
+  )
+  let decodedPulledRetry = switch pulledMergedRes {
+  | Ok(blob) => await SyncProvider.decodeEncryptedOperationBatch(~dek, ~raw=blob)
+  | Error(_) => Error(SyncProvider.CorruptPayload("pull failed"))
+  }
+  assertTrue(
+    "WebDAV encrypted retry reports alreadyExisted with stored wireChecksum and verifies wire bytes on upload/pull",
+    switch (firstPushRes, secondPushRes) {
+    | (Ok(r1), Ok(r2)) =>
+      !r1.alreadyExisted &&
+      r2.alreadyExisted &&
+      r2.batchRef.batchId == encBatchRef.batchId &&
+      r2.batchRef.contentChecksum == encBatchRef.contentChecksum &&
+      r2.batchRef.wireChecksum == encBatchRef.wireChecksum &&
+      r2.batchRef.checksum == encBatchRef.wireChecksum &&
+      r2.batchRef.byteLength == String.length(encBatchBlob) &&
+      storedRetryBlob == encBatchBlob
+    | _ => false
+    } &&
+    switch (pulledMergedRes, pulledStaleRes, mismatchBlobPush, decodedPulledRetry) {
+    | (
+        Ok(blob),
+        Error(SyncProvider.CorruptPayload(_)),
+        Error(SyncProvider.CorruptPayload(_)),
+        Ok(batch),
+      ) =>
+      blob == encBatchBlob &&
+      batch.deviceId == idA &&
+      Array.length(batch.operations) == 2
+    | _ => false
+    },
+    "WebDAV encrypted retry or wire checksum verification mismatch",
   )
 
   let futureOp: journalOperation = {
@@ -939,6 +1022,85 @@ let run = async () => {
     String.includes(reencodedFutureBatch, "future payload") &&
     String.includes(reencodedFutureBatch, "entity.annotate_v99"),
     "future schema/op preservation through encrypted batch failed",
+  )
+
+  // 6c. Manifest boundary: unknown fields/future schema preserved through plaintext & encrypted codecs
+  let futureManifestForEnc: SyncProvider.manifest = {
+    protocolVersion: currentProtocolVersion,
+    schemaVersion: currentSyncSchemaVersion + 1,
+    revision: 7,
+    updatedAt: 3030.0,
+    observedVector: VersionVector.set(VersionVector.empty(), idA, 2),
+    batches: [encBatchRef],
+    latestSnapshot: None,
+    encryptionKeyId: Some("key-1"),
+    unknownFields: Some(
+      Dict.fromArray([
+        ("futureManifestField", JSON.Encode.string("keep-manifest")),
+        (
+          "futureNested",
+          JSON.Encode.object(Dict.fromArray([("version", JSON.Encode.float(99.0))])),
+        ),
+      ]),
+    ),
+  }
+  let plainManifestRoundTrip = SyncProvider.decodeManifest(
+    SyncProvider.encodeManifest(futureManifestForEnc),
+  )
+  let encManifestRes = await SyncProvider.encodeEncryptedManifest(
+    ~dek,
+    ~keyId="key-1",
+    ~manifest=futureManifestForEnc,
+  )
+  let encManifestBlob = encManifestRes->Result.getOrThrow
+  let decodedEncManifest = await SyncProvider.decodeEncryptedManifest(~dek, ~raw=encManifestBlob)
+  let wrongKeyEncManifest = await SyncProvider.decodeEncryptedManifest(
+    ~dek=wrongDek,
+    ~raw=encManifestBlob,
+  )
+  let tamperedEncManifestBlob = switch SyncCrypto.decodeEnvelope(encManifestBlob) {
+  | Ok(env) =>
+    SyncCrypto.encodeEnvelope({
+      ...env,
+      ciphertextBase64: flipFirstBase64Char(env.ciphertextBase64),
+    })
+  | Error(_) => ""
+  }
+  let tamperedEncManifest = await SyncProvider.decodeEncryptedManifest(
+    ~dek,
+    ~raw=tamperedEncManifestBlob,
+  )
+  let manifestUnknownOk = (m: SyncProvider.manifest) =>
+    m.schemaVersion == currentSyncSchemaVersion + 1 &&
+    m.revision == 7 &&
+    m.encryptionKeyId == Some("key-1") &&
+    switch m.unknownFields {
+    | Some(extra) =>
+      Codecs.getString(extra, "futureManifestField") == Ok("keep-manifest") &&
+      switch Dict.get(extra, "futureNested")->Option.map(v => JSON.stringify(v)) {
+      | Some(raw) => String.includes(raw, "99")
+      | None => false
+      }
+    | None => false
+    }
+  assertTrue(
+    "Manifest codecs preserve unknown fields/future schema and encrypted manifest round-trips with tamper rejection",
+    switch (plainManifestRoundTrip, decodedEncManifest) {
+    | (Ok(plain), Ok(encrypted)) => manifestUnknownOk(plain) && manifestUnknownOk(encrypted)
+    | _ => false
+    } &&
+    !String.includes(encManifestBlob, "keep-manifest") &&
+    !String.includes(encManifestBlob, "futureManifestField") &&
+    String.includes(SyncProvider.encodeManifest(futureManifestForEnc), "keep-manifest") &&
+    switch wrongKeyEncManifest {
+    | Error(SyncProvider.CorruptPayload(_)) => true
+    | _ => false
+    } &&
+    switch tamperedEncManifest {
+    | Error(SyncProvider.CorruptPayload(_)) => true
+    | _ => false
+    },
+    "manifest unknown-field/encrypted boundary mismatch",
   )
 
   let snapState = JSON.Encode.object(
@@ -1156,6 +1318,9 @@ let run = async () => {
         schemaVersion: currentSyncSchemaVersion + 1,
         revision: m.revision + 1,
         updatedAt: 4035.0,
+        unknownFields: Some(
+          Dict.fromArray([("futureManifestField", JSON.Encode.string("keep-manifest"))]),
+        ),
       }
       Map.set(
         srv.files,
@@ -1199,7 +1364,11 @@ let run = async () => {
     | Ok(m) =>
       m.schemaVersion == currentSyncSchemaVersion + 1 &&
       m.encryptionKeyId == Some("key-1") &&
-      Array.length(m.batches) == 2
+      Array.length(m.batches) == 2 &&
+      m.unknownFields->Option.mapOr(
+        false,
+        extra => Codecs.getString(extra, "futureManifestField") == Ok("keep-manifest"),
+      )
     | Error(_) => false
     } &&
     Map.get(eB.replayState.tasks, "t-2")->Option.mapOr("", t => t.title) == "B encrypted edit",
@@ -1257,6 +1426,89 @@ let run = async () => {
     },
     "wrong-key sync failure safety violated",
   )
+
+  // 8. Encrypted coordinator retry after manifest conflict reuses first uploaded wire ref
+  let retryCoordSrv = makeMockServer()
+  let baseRetryCoordTransport = makeTransport(retryCoordSrv)
+  let rejectFirstManifestPut = ref(true)
+  let flakyRetryTransport: WebDAVProvider.transport = async req => {
+    let isManifestPut = switch req.method {
+    | PUT => urlToPath(req.url) == "/takt/manifest.enc"
+    | _ => false
+    }
+    if isManifestPut && rejectFirstManifestPut.contents {
+      rejectFirstManifestPut := false
+      Ok({status: 412, headers: Dict.make(), body: "Precondition Failed"})
+    } else {
+      await baseRetryCoordTransport(req)
+    }
+  }
+  let davRetryCoord = WebDAVProvider.create(
+    ~config=makeCfg(~providerId="webdav-retry-coord"),
+    ~transport=flakyRetryTransport,
+  )->Result.getOrThrow
+  let (sRetry, eRetry, _) = await openEngine("yatl_p4_retry_coord", devCUuid)
+  let _ = await SyncEngine.appendLocalOperation(
+    eRetry,
+    ~payload=EntityCreate({
+      entityKind: TaskEntity,
+      entityId: "t-retry",
+      data: Codecs.encodeTask(makeTask(~id="t-retry", ~title="Retry encrypted title")),
+      position: Some("V"),
+      containerKey: Some("date:2026-12-20"),
+    }),
+    ~timestamp=4060.0,
+  )
+  let coordRetry = SyncCoordinator.create(eRetry)
+  SyncCoordinator.registerProvider(coordRetry, WebDAVProvider.asAdapter(davRetryCoord))
+  let syncRetry = await SyncCoordinator.syncProvider(
+    coordRetry,
+    ~providerId="webdav-retry-coord",
+    ~now=4070.0,
+    ~encryption=Some(encConfig),
+  )
+  let manifestRetryRaw = switch Map.get(retryCoordSrv.files, "/takt/manifest.enc") {
+  | Some((raw, _)) => SyncProvider.decodeManifest(raw)
+  | None => Error(SyncProvider.CorruptPayload("manifest missing"))
+  }
+  let retryCoordBatchHeadCount = ref(0)
+  retryCoordSrv.requests->Array.forEach(req => {
+    let isBatchHead = switch req.method {
+    | HEAD => String.includes(req.url, "/operations/")
+    | _ => false
+    }
+    if isBatchHead {
+      retryCoordBatchHeadCount := retryCoordBatchHeadCount.contents + 1
+    }
+  })
+  let retryCoordPullRes = switch manifestRetryRaw {
+  | Ok(m) if Array.length(m.batches) == 1 =>
+    await WebDAVProvider.pullBatch(davRetryCoord, ~batchRef=m.batches->Array.getUnsafe(0))
+  | _ => Error(SyncProvider.CorruptPayload("manifest batch missing"))
+  }
+  let retryCoordDecoded = switch retryCoordPullRes {
+  | Ok(blob) => await SyncProvider.decodeEncryptedOperationBatch(~dek, ~raw=blob)
+  | Error(_) => Error(SyncProvider.CorruptPayload("pull failed"))
+  }
+  assertTrue(
+    "Encrypted coordinator retry after manifest conflict reuses first uploaded wire ref",
+    !rejectFirstManifestPut.contents &&
+    switch syncRetry {
+    | Ok(out) => out.pushedBatches == 1 && out.pushedOperations == 1
+    | Error(_) => false
+    } &&
+    retryCoordBatchHeadCount.contents == 1 &&
+    switch (manifestRetryRaw, retryCoordPullRes, retryCoordDecoded) {
+    | (Ok(m), Ok(blob), Ok(batch)) =>
+      m.encryptionKeyId == Some("key-1") &&
+      (m.batches->Array.getUnsafe(0)).wireChecksum == SyncCodecs.computeChecksum(blob) &&
+      batch.deviceId == DeviceId.fromString(devCUuid)->Result.getOrThrow &&
+      Array.length(batch.operations) == 1
+    | _ => false
+    },
+    "coordinator encrypted manifest-conflict retry mismatch",
+  )
+  Storage.close(sRetry)
 
   Storage.close(sA)
   Storage.close(sB)
