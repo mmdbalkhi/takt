@@ -629,7 +629,7 @@ async function run() {
   assertTrue("Immutable operation batch codec is deterministic, round-trips, and rejects empty/duplicate/cross-device input", batchRefA.fromSequence === 1 && batchRefA.toSequence === 3 && batchRefA.byteLength === blobA.length && batchRefA.checksum === SyncCodecs.computeChecksum(blobA) && batchRefA.batchId === match$3[0].batchId && blobA === match$3[1] && Primitive_object.equal(decodedIds, expectedIds) && Stdlib_Result.isError(emptyBatch) && Stdlib_Result.isError(duplicateBatch) && Stdlib_Result.isError(mixedBatch), "operation batch codec mismatch");
   let coordA = SyncCoordinator.create(eA);
   SyncCoordinator.registerProvider(coordA, WebDAVProvider.asAdapter(dav1));
-  let syncA1 = await SyncCoordinator.syncProvider(coordA, "webdav-main", 1010.0, undefined, undefined);
+  let syncA1 = await SyncCoordinator.syncProvider(coordA, "webdav-main", 1010.0, undefined, undefined, undefined);
   let hasBasicAuth = srv1.requests.every(r => Stdlib_Option.mapOr(r.headers["Authorization"], false, v => v.startsWith("Basic ")));
   let batchFilePaths = [];
   srv1.files.forEach((param, k) => {
@@ -657,8 +657,8 @@ async function run() {
   let dav1B = Stdlib_Result.getOrThrow(WebDAVProvider.create(makeCfg("webdav-main", undefined, undefined, undefined), makeTransport(srv1)), undefined);
   let coordB = SyncCoordinator.create(eB);
   SyncCoordinator.registerProvider(coordB, WebDAVProvider.asAdapter(dav1B));
-  let syncB1 = await SyncCoordinator.syncProvider(coordB, "webdav-main", 1020.0, undefined, undefined);
-  let syncB2 = await SyncCoordinator.syncProvider(coordB, "webdav-main", 1021.0, undefined, undefined);
+  let syncB1 = await SyncCoordinator.syncProvider(coordB, "webdav-main", 1020.0, undefined, undefined, undefined);
+  let syncB2 = await SyncCoordinator.syncProvider(coordB, "webdav-main", 1021.0, undefined, undefined, undefined);
   let tmp$12;
   if (syncB1.TAG === "Ok") {
     let r1 = syncB1._0;
@@ -764,7 +764,7 @@ async function run() {
       nextEtag(srv1)
     ]);
   };
-  let raceSyncB = await SyncCoordinator.syncProvider(coordB, "webdav-main", 1035.0, undefined, undefined);
+  let raceSyncB = await SyncCoordinator.syncProvider(coordB, "webdav-main", 1035.0, undefined, undefined, undefined);
   let saw412 = srv1.requests.some(r => {
     if (r.method === "PUT" && urlToPath(r.url).endsWith("/manifest.enc")) {
       return Stdlib_Option.isSome(r.headers["If-Match"]);
@@ -875,7 +875,7 @@ async function run() {
   SyncCoordinator.registerProvider(coordMulti, WebDAVProvider.asAdapter(davFail));
   SyncCoordinator.registerProvider(coordMulti, WebDAVProvider.asAdapter(davHealthy));
   let opsBeforeMulti = Stdlib_Result.getOr(await SyncStorage.loadAllOperations(sA), []).length;
-  let multiRes = await SyncCoordinator.syncAllProviders(coordMulti, 3000.0, undefined, undefined);
+  let multiRes = await SyncCoordinator.syncAllProviders(coordMulti, 3000.0, undefined, undefined, undefined);
   let opsAfterMulti = Stdlib_Result.getOr(await SyncStorage.loadAllOperations(sA), []).length;
   let failState = Stdlib_Result.getOrThrow(await SyncStorage.loadProviderSyncState(sA, "provider-auth-fail"), undefined);
   let okState = Stdlib_Result.getOrThrow(await SyncStorage.loadProviderSyncState(sA, "provider-healthy"), undefined);
@@ -886,11 +886,11 @@ async function run() {
   srvDrop.failOnBatchPut = true;
   let davDrop = Stdlib_Result.getOrThrow(WebDAVProvider.create(makeCfg("provider-drop", undefined, undefined, undefined), makeTransport(srvDrop)), undefined);
   SyncCoordinator.registerProvider(coordMulti, WebDAVProvider.asAdapter(davDrop));
-  let dropFail = await SyncCoordinator.syncProvider(coordMulti, "provider-drop", 3100.0, undefined, undefined);
+  let dropFail = await SyncCoordinator.syncProvider(coordMulti, "provider-drop", 3100.0, undefined, undefined, undefined);
   let opsAfterDrop = Stdlib_Result.getOr(await SyncStorage.loadAllOperations(sA), []).length;
   let dropState = Stdlib_Result.getOrThrow(await SyncStorage.loadProviderSyncState(sA, "provider-drop"), undefined);
   srvDrop.failOnBatchPut = false;
-  let dropRetry = await SyncCoordinator.syncProvider(coordMulti, "provider-drop", 3110.0, undefined, undefined);
+  let dropRetry = await SyncCoordinator.syncProvider(coordMulti, "provider-drop", 3110.0, undefined, undefined, undefined);
   let tmp$19 = false;
   if (Stdlib_Result.isError(dropFail) && opsAfterDrop === opsBeforeMulti && (
       dropState !== undefined ? Stdlib_Option.isNone(dropState.lastSuccessfulSync) && SyncCausality.VersionVector.get(dropState.acknowledgedVector, idA) === 0 : false
@@ -912,7 +912,7 @@ async function run() {
   await SyncEngine.appendLocalOperation(eP, createTaskPayload("p-3", "Partial three"), undefined, 4002.0);
   let coordP = SyncCoordinator.create(eP);
   SyncCoordinator.registerProvider(coordP, WebDAVProvider.asAdapter(davPartial));
-  let partialFail = await SyncCoordinator.syncProvider(coordP, "provider-partial", 4010.0, 1, undefined);
+  let partialFail = await SyncCoordinator.syncProvider(coordP, "provider-partial", 4010.0, 1, undefined, undefined);
   let opsAfterPartialFail = Stdlib_Result.getOr(await SyncStorage.loadAllOperations(sP), []).length;
   let partialFailState = Stdlib_Result.getOrThrow(await SyncStorage.loadProviderSyncState(sP, "provider-partial"), undefined);
   let manifestAfterFail = Stdlib_Option.isNone(srvPartial.files.get("/takt/manifest.enc"));
@@ -926,7 +926,7 @@ async function run() {
     }
   });
   srvPartial.failBatchPutAfter = undefined;
-  let partialRetry = await SyncCoordinator.syncProvider(coordP, "provider-partial", 4020.0, 1, undefined);
+  let partialRetry = await SyncCoordinator.syncProvider(coordP, "provider-partial", 4020.0, 1, undefined, undefined);
   let batchFilesAfterRetry = {
     contents: 0
   };

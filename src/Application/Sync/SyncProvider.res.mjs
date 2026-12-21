@@ -3,6 +3,8 @@
 import * as Codecs from "../../Infrastructure/Codecs.res.mjs";
 import * as SyncTypes from "../../Domain/Sync/SyncTypes.res.mjs";
 import * as SyncCodecs from "../../Infrastructure/Sync/SyncCodecs.res.mjs";
+import * as SyncCrypto from "../../Infrastructure/Sync/SyncCrypto.res.mjs";
+import * as Stdlib_Dict from "@rescript/runtime/lib/es6/Stdlib_Dict.js";
 import * as Stdlib_JSON from "@rescript/runtime/lib/es6/Stdlib_JSON.js";
 import * as Primitive_int from "@rescript/runtime/lib/es6/Primitive_int.js";
 import * as Stdlib_Option from "@rescript/runtime/lib/es6/Stdlib_Option.js";
@@ -503,7 +505,220 @@ function makeBatchId(deviceId, fromSequence, toSequence, checksum) {
   return SyncTypes.DeviceId.toString(deviceId) + `-` + fromSequence.toString() + `-` + toSequence.toString() + `-` + hashTail;
 }
 
-function encodeOperationBatch(deviceId, ops, now) {
+let knownBatchFields = [
+  "format",
+  "protocolVersion",
+  "schemaVersion",
+  "deviceId",
+  "fromSequence",
+  "toSequence",
+  "operations"
+];
+
+function encodeOperationBatchJson(batch) {
+  let out = Object.fromEntries([
+    [
+      "format",
+      batch.format
+    ],
+    [
+      "protocolVersion",
+      batch.protocolVersion
+    ],
+    [
+      "schemaVersion",
+      batch.schemaVersion
+    ],
+    [
+      "deviceId",
+      SyncTypes.DeviceId.toString(batch.deviceId)
+    ],
+    [
+      "fromSequence",
+      batch.fromSequence
+    ],
+    [
+      "toSequence",
+      batch.toSequence
+    ],
+    [
+      "operations",
+      batch.operations
+    ]
+  ]);
+  let extra = batch.unknownFields;
+  if (extra !== undefined) {
+    Stdlib_Dict.forEachWithKey(extra, (v, k) => {
+      if (!knownBatchFields.includes(k)) {
+        out[k] = v;
+        return;
+      }
+    });
+  }
+  return JSON.stringify(out);
+}
+
+function decodeOperationBatch(raw) {
+  let parsed;
+  try {
+    parsed = {
+      TAG: "Ok",
+      _0: JSON.parse(raw)
+    };
+  } catch (raw_exn) {
+    let exn = Primitive_exceptions.internalToException(raw_exn);
+    if (exn.RE_EXN_ID === "JsExn") {
+      parsed = {
+        TAG: "Error",
+        _0: {
+          TAG: "CorruptPayload",
+          _0: "Operation batch is not valid JSON."
+        }
+      };
+    } else {
+      throw exn;
+    }
+  }
+  if (parsed.TAG !== "Ok") {
+    return {
+      TAG: "Error",
+      _0: parsed._0
+    };
+  }
+  let obj = Stdlib_JSON.Decode.object(parsed._0);
+  if (obj === undefined) {
+    return {
+      TAG: "Error",
+      _0: {
+        TAG: "CorruptPayload",
+        _0: "Operation batch root must be an object."
+      }
+    };
+  }
+  let match = Codecs.getString(obj, "format");
+  let match$1 = Codecs.getInt(obj, "protocolVersion");
+  let match$2 = Codecs.getInt(obj, "schemaVersion");
+  let match$3 = Stdlib_Result.flatMap(Codecs.getString(obj, "deviceId"), SyncTypes.DeviceId.fromString);
+  let match$4 = Codecs.getInt(obj, "fromSequence");
+  let match$5 = Codecs.getInt(obj, "toSequence");
+  let match$6 = Stdlib_Option.mapOr(obj["operations"], {
+    TAG: "Error",
+    _0: "Missing \"operations\"."
+  }, v => {
+    let items = Stdlib_JSON.Decode.array(v);
+    if (items !== undefined) {
+      return {
+        TAG: "Ok",
+        _0: items
+      };
+    } else {
+      return {
+        TAG: "Error",
+        _0: "\"operations\" must be an array."
+      };
+    }
+  });
+  if (match.TAG !== "Ok") {
+    return {
+      TAG: "Error",
+      _0: {
+        TAG: "CorruptPayload",
+        _0: match._0
+      }
+    };
+  }
+  if (match$1.TAG !== "Ok") {
+    return {
+      TAG: "Error",
+      _0: {
+        TAG: "CorruptPayload",
+        _0: match$1._0
+      }
+    };
+  }
+  if (match$2.TAG !== "Ok") {
+    return {
+      TAG: "Error",
+      _0: {
+        TAG: "CorruptPayload",
+        _0: match$2._0
+      }
+    };
+  }
+  if (match$3.TAG !== "Ok") {
+    return {
+      TAG: "Error",
+      _0: {
+        TAG: "CorruptPayload",
+        _0: match$3._0
+      }
+    };
+  }
+  if (match$4.TAG !== "Ok") {
+    return {
+      TAG: "Error",
+      _0: {
+        TAG: "CorruptPayload",
+        _0: match$4._0
+      }
+    };
+  }
+  let fromSequence = match$4._0;
+  if (match$5.TAG !== "Ok") {
+    return {
+      TAG: "Error",
+      _0: {
+        TAG: "CorruptPayload",
+        _0: match$5._0
+      }
+    };
+  }
+  let toSequence = match$5._0;
+  if (match$6.TAG !== "Ok") {
+    return {
+      TAG: "Error",
+      _0: {
+        TAG: "CorruptPayload",
+        _0: match$6._0
+      }
+    };
+  }
+  if (fromSequence < 1 || toSequence < fromSequence) {
+    return {
+      TAG: "Error",
+      _0: {
+        TAG: "CorruptPayload",
+        _0: `Invalid batch sequence range ` + fromSequence.toString() + `..` + toSequence.toString() + `.`
+      }
+    };
+  }
+  let extra = {};
+  let hasExtra = {
+    contents: false
+  };
+  Stdlib_Dict.forEachWithKey(obj, (v, k) => {
+    if (!knownBatchFields.includes(k)) {
+      extra[k] = v;
+      hasExtra.contents = true;
+      return;
+    }
+  });
+  return {
+    TAG: "Ok",
+    _0: {
+      format: match._0,
+      protocolVersion: match$1._0,
+      schemaVersion: match$2._0,
+      deviceId: match$3._0,
+      fromSequence: fromSequence,
+      toSequence: toSequence,
+      operations: match$6._0,
+      unknownFields: hasExtra.contents ? extra : undefined
+    }
+  };
+}
+
+function prepareOperationBatch(deviceId, ops) {
   if (ops.length === 0) {
     return {
       TAG: "Error",
@@ -535,47 +750,41 @@ function encodeOperationBatch(deviceId, ops, now) {
   }
   let fromSequence = sorted[0].sequence;
   let toSequence = sorted[sorted.length - 1 | 0].sequence;
-  let envelope = Object.fromEntries([
-    [
-      "format",
-      "takt-op-batch-v1"
-    ],
-    [
-      "protocolVersion",
-      SyncTypes.currentProtocolVersion
-    ],
-    [
-      "schemaVersion",
-      SyncTypes.currentSyncSchemaVersion
-    ],
-    [
-      "deviceId",
-      SyncTypes.DeviceId.toString(deviceId)
-    ],
-    [
-      "fromSequence",
-      fromSequence
-    ],
-    [
-      "toSequence",
-      toSequence
-    ],
-    [
-      "operations",
-      sorted.map(SyncCodecs.encodeJournalOperation)
-    ]
-  ]);
-  let blob = JSON.stringify(envelope);
+  return {
+    TAG: "Ok",
+    _0: {
+      format: "takt-op-batch-v1",
+      protocolVersion: SyncTypes.currentProtocolVersion,
+      schemaVersion: SyncTypes.currentSyncSchemaVersion,
+      deviceId: deviceId,
+      fromSequence: fromSequence,
+      toSequence: toSequence,
+      operations: sorted.map(SyncCodecs.encodeJournalOperation),
+      unknownFields: undefined
+    }
+  };
+}
+
+function encodeOperationBatch(deviceId, ops, now) {
+  let e = prepareOperationBatch(deviceId, ops);
+  if (e.TAG !== "Ok") {
+    return {
+      TAG: "Error",
+      _0: e._0
+    };
+  }
+  let batch = e._0;
+  let blob = encodeOperationBatchJson(batch);
   let checksum = SyncCodecs.computeChecksum(blob);
-  let batchId = makeBatchId(deviceId, fromSequence, toSequence, checksum);
+  let batchId = makeBatchId(batch.deviceId, batch.fromSequence, batch.toSequence, checksum);
   return {
     TAG: "Ok",
     _0: [
       {
         batchId: batchId,
-        deviceId: deviceId,
-        fromSequence: fromSequence,
-        toSequence: toSequence,
+        deviceId: batch.deviceId,
+        fromSequence: batch.fromSequence,
+        toSequence: batch.toSequence,
         byteLength: blob.length,
         checksum: checksum,
         uploadedAt: now
@@ -639,6 +848,200 @@ function decodeOperationBatchRaw(raw) {
   }
 }
 
+function cryptoErrorToProviderError(err) {
+  if (typeof err !== "object" && err === "WebCryptoUnavailable") {
+    return {
+      TAG: "Unavailable",
+      _0: SyncCrypto.cryptoErrorToString(err)
+    };
+  } else {
+    return {
+      TAG: "CorruptPayload",
+      _0: SyncCrypto.cryptoErrorToString(err)
+    };
+  }
+}
+
+async function encodeEncryptedOperationBatchFromBatch(dek, keyId, batch, now) {
+  if (batch.operations.length === 0) {
+    return {
+      TAG: "Error",
+      _0: "Cannot encode an empty operation batch."
+    };
+  }
+  if (batch.fromSequence < 1 || batch.toSequence < batch.fromSequence) {
+    return {
+      TAG: "Error",
+      _0: `Invalid batch sequence range ` + batch.fromSequence.toString() + `..` + batch.toSequence.toString() + `.`
+    };
+  }
+  let plainBlob = encodeOperationBatchJson(batch);
+  let err = await SyncCrypto.encrypt(dek, keyId, plainBlob, "takt-op-batch-v1");
+  if (err.TAG !== "Ok") {
+    return {
+      TAG: "Error",
+      _0: SyncCrypto.cryptoErrorToString(err._0)
+    };
+  }
+  let blob = SyncCrypto.encodeEnvelope(err._0);
+  let checksum = SyncCodecs.computeChecksum(blob);
+  let batchId = makeBatchId(batch.deviceId, batch.fromSequence, batch.toSequence, checksum);
+  return {
+    TAG: "Ok",
+    _0: [
+      {
+        batchId: batchId,
+        deviceId: batch.deviceId,
+        fromSequence: batch.fromSequence,
+        toSequence: batch.toSequence,
+        byteLength: blob.length,
+        checksum: checksum,
+        uploadedAt: now
+      },
+      blob
+    ]
+  };
+}
+
+async function encodeEncryptedOperationBatch(dek, keyId, deviceId, ops, now) {
+  let e = prepareOperationBatch(deviceId, ops);
+  if (e.TAG === "Ok") {
+    return await encodeEncryptedOperationBatchFromBatch(dek, keyId, e._0, now);
+  } else {
+    return {
+      TAG: "Error",
+      _0: e._0
+    };
+  }
+}
+
+async function decodeEncryptedOperationBatch(dek, raw) {
+  let err = SyncCrypto.decodeEnvelope(raw);
+  if (err.TAG !== "Ok") {
+    return {
+      TAG: "Error",
+      _0: cryptoErrorToProviderError(err._0)
+    };
+  }
+  let err$1 = await SyncCrypto.decrypt(dek, err._0);
+  if (err$1.TAG === "Ok") {
+    return decodeOperationBatch(err$1._0);
+  } else {
+    return {
+      TAG: "Error",
+      _0: cryptoErrorToProviderError(err$1._0)
+    };
+  }
+}
+
+async function decodeEncryptedOperationBatchRaw(dek, raw) {
+  let e = await decodeEncryptedOperationBatch(dek, raw);
+  if (e.TAG === "Ok") {
+    return {
+      TAG: "Ok",
+      _0: e._0.operations
+    };
+  } else {
+    return {
+      TAG: "Error",
+      _0: e._0
+    };
+  }
+}
+
+async function encodeEncryptedSnapshot(dek, keyId, snap, now) {
+  if (!isSafePathSegment(snap.id)) {
+    return {
+      TAG: "Error",
+      _0: `Invalid snapshotId "` + snap.id + `": must be a single safe path segment.`
+    };
+  }
+  let plainBlob = JSON.stringify(SyncCodecs.encodeSnapshot(snap));
+  let err = await SyncCrypto.encrypt(dek, keyId, plainBlob, "takt-snapshot-v1");
+  if (err.TAG !== "Ok") {
+    return {
+      TAG: "Error",
+      _0: SyncCrypto.cryptoErrorToString(err._0)
+    };
+  }
+  let blob = SyncCrypto.encodeEnvelope(err._0);
+  let checksum = SyncCodecs.computeChecksum(blob);
+  let hashTail = checksum.replace("fnv1a64:", "").slice(0, 8);
+  let snapshotId = snap.id + `-` + hashTail;
+  return {
+    TAG: "Ok",
+    _0: [
+      {
+        snapshotId: snapshotId,
+        coveredVector: snap.coveredVector,
+        schemaVersion: snap.schemaVersion,
+        byteLength: blob.length,
+        checksum: checksum,
+        createdAt: now
+      },
+      blob
+    ]
+  };
+}
+
+async function decodeEncryptedSnapshot(dek, raw) {
+  let err = SyncCrypto.decodeEnvelope(raw);
+  if (err.TAG !== "Ok") {
+    return {
+      TAG: "Error",
+      _0: cryptoErrorToProviderError(err._0)
+    };
+  }
+  let err$1 = await SyncCrypto.decrypt(dek, err._0);
+  if (err$1.TAG !== "Ok") {
+    return {
+      TAG: "Error",
+      _0: cryptoErrorToProviderError(err$1._0)
+    };
+  }
+  let parsed;
+  try {
+    parsed = {
+      TAG: "Ok",
+      _0: JSON.parse(err$1._0)
+    };
+  } catch (raw_exn) {
+    let exn = Primitive_exceptions.internalToException(raw_exn);
+    if (exn.RE_EXN_ID === "JsExn") {
+      parsed = {
+        TAG: "Error",
+        _0: {
+          TAG: "CorruptPayload",
+          _0: "Snapshot is not valid JSON."
+        }
+      };
+    } else {
+      throw exn;
+    }
+  }
+  if (parsed.TAG !== "Ok") {
+    return {
+      TAG: "Error",
+      _0: parsed._0
+    };
+  }
+  let snap = SyncCodecs.decodeSnapshot(parsed._0);
+  if (snap.TAG === "Ok") {
+    return {
+      TAG: "Ok",
+      _0: snap._0
+    };
+  } else {
+    return {
+      TAG: "Error",
+      _0: {
+        TAG: "CorruptPayload",
+        _0: snap._0
+      }
+    };
+  }
+}
+
 export {
   providerErrorToMessage,
   isRetryableError,
@@ -650,7 +1053,18 @@ export {
   encodeManifest,
   decodeManifest,
   makeBatchId,
+  knownBatchFields,
+  encodeOperationBatchJson,
+  decodeOperationBatch,
+  prepareOperationBatch,
   encodeOperationBatch,
   decodeOperationBatchRaw,
+  cryptoErrorToProviderError,
+  encodeEncryptedOperationBatchFromBatch,
+  encodeEncryptedOperationBatch,
+  decodeEncryptedOperationBatch,
+  decodeEncryptedOperationBatchRaw,
+  encodeEncryptedSnapshot,
+  decodeEncryptedSnapshot,
 }
-/* No side effect */
+/* SyncCrypto Not a pure module */

@@ -26,6 +26,13 @@ type providerSyncFailure = {
   error: SyncEngine.providerSyncError,
 }
 
+// Optional client-side encryption boundary for uploaded/downloaded batches.
+// When omitted, the legacy plaintext Phase 1-3 path remains available.
+type encryptionConfig = {
+  dek: SyncCrypto.dek,
+  keyId: string,
+}
+
 type t = {
   engine: SyncEngine.t,
   providers: Map.t<string, SyncProvider.adapter>,
@@ -87,11 +94,12 @@ let selectMissingBatches = (
 
 // Group local operations not yet reflected in `remoteObserved` into immutable batches
 // of up to `maxBatchOps` operations per device.
-let buildPendingBatches = (
+let buildPendingBatches = async (
   ~allLocalOps: array<journalOperation>,
   ~remoteObserved: versionVector,
   ~maxBatchOps: int,
   ~now: Types.timestamp,
+  ~encryption: option<encryptionConfig>=None,
 ): result<(array<(SyncProvider.remoteBatchRef, SyncProvider.opaqueBlob)>, int), string> => {
   let safeMax = maxBatchOps < 1 ? 1 : maxBatchOps
   let byDevice: Map.t<string, array<journalOperation>> = Map.make()
@@ -111,27 +119,44 @@ let buildPendingBatches = (
     }
   })
 
+  let slices: array<(DeviceId.t, array<journalOperation>)> = []
+  byDevice->Map.forEach(ops => {
+    ops->Array.sort((a, b) => Int.compare(a.sequence, b.sequence))
+    let i = ref(0)
+    while i.contents < Array.length(ops) {
+      let slice = ops->Array.slice(~start=i.contents, ~end=i.contents + safeMax)
+      let devId = (slice->Array.getUnsafe(0)).deviceId
+      Array.push(slices, (devId, slice))
+      i := i.contents + safeMax
+    }
+  })
+
   let out = []
   let totalOps = ref(0)
   let errRef = ref(None)
 
-  byDevice->Map.forEach(ops => {
+  for idx in 0 to Array.length(slices) - 1 {
     if Option.isNone(errRef.contents) {
-      ops->Array.sort((a, b) => Int.compare(a.sequence, b.sequence))
-      let i = ref(0)
-      while i.contents < Array.length(ops) && Option.isNone(errRef.contents) {
-        let slice = ops->Array.slice(~start=i.contents, ~end=i.contents + safeMax)
-        let devId = (slice->Array.getUnsafe(0)).deviceId
-        switch SyncProvider.encodeOperationBatch(~deviceId=devId, ~ops=slice, ~now) {
-        | Error(msg) => errRef := Some(msg)
-        | Ok(pair) =>
-          Array.push(out, pair)
-          totalOps := totalOps.contents + Array.length(slice)
-        }
-        i := i.contents + safeMax
+      let (devId, slice) = slices->Array.getUnsafe(idx)
+      let encoded = switch encryption {
+      | None => SyncProvider.encodeOperationBatch(~deviceId=devId, ~ops=slice, ~now)
+      | Some(enc) =>
+        await SyncProvider.encodeEncryptedOperationBatch(
+          ~dek=enc.dek,
+          ~keyId=enc.keyId,
+          ~deviceId=devId,
+          ~ops=slice,
+          ~now,
+        )
+      }
+      switch encoded {
+      | Error(msg) => errRef := Some(msg)
+      | Ok(pair) =>
+        Array.push(out, pair)
+        totalOps := totalOps.contents + Array.length(slice)
       }
     }
-  })
+  }
 
   switch errRef.contents {
   | Some(e) => Error(e)
@@ -170,6 +195,7 @@ let syncProvider = async (
   ~now: Types.timestamp,
   ~maxBatchOps: int=50,
   ~maxManifestRetries: int=3,
+  ~encryption: option<encryptionConfig>=None,
 ): result<providerSyncOutcome, providerSyncFailure> => {
   switch Map.get(coord.providers, providerId) {
   | None =>
@@ -222,7 +248,12 @@ let syncProvider = async (
                 switch await adapter.pullBatch(batchRef) {
                 | Error(err) => pullErr := Some(SyncProvider.providerErrorToMessage(err))
                 | Ok(blob) =>
-                  switch SyncProvider.decodeOperationBatchRaw(blob) {
+                  let decoded = switch encryption {
+                  | None => SyncProvider.decodeOperationBatchRaw(blob)
+                  | Some(enc) =>
+                    await SyncProvider.decodeEncryptedOperationBatchRaw(~dek=enc.dek, ~raw=blob)
+                  }
+                  switch decoded {
                   | Error(err) => pullErr := Some(SyncProvider.providerErrorToMessage(err))
                   | Ok(rawOps) =>
                     let r = await SyncEngine.ingestRawJsonBatch(coord.engine, rawOps, ~now)
@@ -240,11 +271,12 @@ let syncProvider = async (
               switch await SyncStorage.loadAllOperations(coord.engine.storage) {
               | Error(se) => finalResult := Some(Error(Storage.storageErrorToString(se)))
               | Ok(allLocalOps) =>
-                switch buildPendingBatches(
+                switch await buildPendingBatches(
                   ~allLocalOps,
                   ~remoteObserved,
                   ~maxBatchOps,
                   ~now,
+                  ~encryption,
                 ) {
                 | Error(msg) => finalResult := Some(Error(msg))
                 | Ok((pendingBatches, opsCount)) =>
@@ -290,15 +322,24 @@ let syncProvider = async (
                       | Some(m) => m.revision + 1
                       | None => 1
                       }
+                      // Never downgrade a newer remote schema_version: preserve-only mode.
+                      let mergedSchemaVersion = switch remoteManifest {
+                      | Some(m) if m.schemaVersion > currentSyncSchemaVersion => m.schemaVersion
+                      | _ => currentSyncSchemaVersion
+                      }
+                      let mergedEncryptionKeyId = switch encryption {
+                      | Some(enc) => Some(enc.keyId)
+                      | None => remoteManifest->Option.flatMap(m => m.encryptionKeyId)
+                      }
                       let mergedManifest: SyncProvider.manifest = {
                         protocolVersion: currentProtocolVersion,
-                        schemaVersion: currentSyncSchemaVersion,
+                        schemaVersion: mergedSchemaVersion,
                         revision: nextRevision,
                         updatedAt: now,
                         observedVector: ackVector,
                         batches: mergeBatchRefs(remoteBatches, newBatchRefs),
                         latestSnapshot: remoteManifest->Option.flatMap(m => m.latestSnapshot),
-                        encryptionKeyId: remoteManifest->Option.flatMap(m => m.encryptionKeyId),
+                        encryptionKeyId: mergedEncryptionKeyId,
                       }
                       let write: SyncProvider.conditionalWrite<SyncProvider.manifest> = {
                         payload: mergedManifest,
@@ -352,12 +393,20 @@ let syncAllProviders = async (
   ~now: Types.timestamp,
   ~maxBatchOps: int=50,
   ~maxManifestRetries: int=3,
+  ~encryption: option<encryptionConfig>=None,
 ): array<result<providerSyncOutcome, providerSyncFailure>> => {
   let ids = listProviderIds(coord)
   let results = []
   for i in 0 to Array.length(ids) - 1 {
     let pid = ids->Array.getUnsafe(i)
-    let r = await syncProvider(coord, ~providerId=pid, ~now, ~maxBatchOps, ~maxManifestRetries)
+    let r = await syncProvider(
+      coord,
+      ~providerId=pid,
+      ~now,
+      ~maxBatchOps,
+      ~maxManifestRetries,
+      ~encryption,
+    )
     Array.push(results, r)
   }
   results

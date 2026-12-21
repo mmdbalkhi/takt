@@ -111,6 +111,19 @@ type manifestEnvelope = {
 // Opaque payload bytes/string (encrypted JSON envelope in Phase 4).
 type opaqueBlob = string
 
+// Decoded immutable batch envelope; unknown future top-level fields are retained
+// so a newer client's batch can be re-encoded without silently dropping them.
+type operationBatch = {
+  format: string,
+  protocolVersion: protocolVersion,
+  schemaVersion: syncSchemaVersion,
+  deviceId: DeviceId.t,
+  fromSequence: int,
+  toSequence: int,
+  operations: array<JSON.t>,
+  unknownFields: option<dict<JSON.t>>,
+}
+
 type conditionalWrite<'a> = {
   payload: 'a,
   expectedRevision: option<int>, // Used for #VerifyThenWrite fallback when ETag is absent
@@ -379,12 +392,118 @@ let makeBatchId = (
   `${DeviceId.toString(deviceId)}-${Int.toString(fromSequence)}-${Int.toString(toSequence)}-${hashTail}`
 }
 
-// Encodes multiple immutable journal operations into ONE batch blob (never one-file-per-op).
-let encodeOperationBatch = (
+let knownBatchFields = [
+  "format",
+  "protocolVersion",
+  "schemaVersion",
+  "deviceId",
+  "fromSequence",
+  "toSequence",
+  "operations",
+]
+
+let encodeOperationBatchJson = (batch: operationBatch): string => {
+  let out = Dict.fromArray([
+    ("format", JSON.Encode.string(batch.format)),
+    ("protocolVersion", JSON.Encode.float(Int.toFloat(batch.protocolVersion))),
+    ("schemaVersion", JSON.Encode.float(Int.toFloat(batch.schemaVersion))),
+    ("deviceId", JSON.Encode.string(DeviceId.toString(batch.deviceId))),
+    ("fromSequence", JSON.Encode.float(Int.toFloat(batch.fromSequence))),
+    ("toSequence", JSON.Encode.float(Int.toFloat(batch.toSequence))),
+    ("operations", JSON.Encode.array(batch.operations)),
+  ])
+  switch batch.unknownFields {
+  | None => ()
+  | Some(extra) =>
+    extra->Dict.forEachWithKey((v, k) => {
+      if !(knownBatchFields->Array.includes(k)) {
+        Dict.set(out, k, v)
+      }
+    })
+  }
+  JSON.stringify(JSON.Encode.object(out))
+}
+
+let decodeOperationBatch = (raw: opaqueBlob): result<operationBatch, providerError> => {
+  let parsed = try {
+    Ok(JSON.parseOrThrow(raw))
+  } catch {
+  | JsExn(_) => Error(CorruptPayload("Operation batch is not valid JSON."))
+  }
+  switch parsed {
+  | Error(e) => Error(e)
+  | Ok(json) =>
+    switch JSON.Decode.object(json) {
+    | None => Error(CorruptPayload("Operation batch root must be an object."))
+    | Some(obj) =>
+      switch (
+        Codecs.getString(obj, "format"),
+        Codecs.getInt(obj, "protocolVersion"),
+        Codecs.getInt(obj, "schemaVersion"),
+        Codecs.getString(obj, "deviceId")->Result.flatMap(DeviceId.fromString),
+        Codecs.getInt(obj, "fromSequence"),
+        Codecs.getInt(obj, "toSequence"),
+        Dict.get(obj, "operations")->Option.mapOr(
+          Error("Missing \"operations\"."),
+          v =>
+            switch JSON.Decode.array(v) {
+            | Some(items) => Ok(items)
+            | None => Error("\"operations\" must be an array.")
+            },
+        ),
+      ) {
+      | (
+          Ok(format),
+          Ok(protocolVersion),
+          Ok(schemaVersion),
+          Ok(deviceId),
+          Ok(fromSequence),
+          Ok(toSequence),
+          Ok(operations),
+        ) =>
+        if fromSequence < 1 || toSequence < fromSequence {
+          Error(
+            CorruptPayload(
+              `Invalid batch sequence range ${Int.toString(fromSequence)}..${Int.toString(toSequence)}.`,
+            ),
+          )
+        } else {
+          let extra = Dict.make()
+          let hasExtra = ref(false)
+          obj->Dict.forEachWithKey((v, k) => {
+            if !(knownBatchFields->Array.includes(k)) {
+              Dict.set(extra, k, v)
+              hasExtra := true
+            }
+          })
+          Ok({
+            format,
+            protocolVersion,
+            schemaVersion,
+            deviceId,
+            fromSequence,
+            toSequence,
+            operations,
+            unknownFields: hasExtra.contents ? Some(extra) : None,
+          })
+        }
+      | (Error(e), _, _, _, _, _, _)
+      | (_, Error(e), _, _, _, _, _)
+      | (_, _, Error(e), _, _, _, _)
+      | (_, _, _, Error(e), _, _, _)
+      | (_, _, _, _, Error(e), _, _)
+      | (_, _, _, _, _, Error(e), _)
+      | (_, _, _, _, _, _, Error(e)) =>
+        Error(CorruptPayload(e))
+      }
+    }
+  }
+}
+
+let prepareOperationBatch = (
   ~deviceId: DeviceId.t,
   ~ops: array<journalOperation>,
-  ~now: Types.timestamp,
-): result<(remoteBatchRef, opaqueBlob), string> =>
+): result<operationBatch, string> =>
   if Array.length(ops) == 0 {
     Error("Cannot encode an empty operation batch.")
   } else {
@@ -406,31 +525,48 @@ let encodeOperationBatch = (
     } else {
       let fromSequence = (sorted->Array.getUnsafe(0)).sequence
       let toSequence = (sorted->Array.getUnsafe(Array.length(sorted) - 1)).sequence
-      let envelope = Dict.fromArray([
-        ("format", JSON.Encode.string("takt-op-batch-v1")),
-        ("protocolVersion", JSON.Encode.float(Int.toFloat(currentProtocolVersion))),
-        ("schemaVersion", JSON.Encode.float(Int.toFloat(currentSyncSchemaVersion))),
-        ("deviceId", JSON.Encode.string(DeviceId.toString(deviceId))),
-        ("fromSequence", JSON.Encode.float(Int.toFloat(fromSequence))),
-        ("toSequence", JSON.Encode.float(Int.toFloat(toSequence))),
-        ("operations", JSON.Encode.array(sorted->Array.map(SyncCodecs.encodeJournalOperation))),
-      ])
-      let blob = JSON.stringify(JSON.Encode.object(envelope))
-      let checksum = SyncCodecs.computeChecksum(blob)
-      let batchId = makeBatchId(~deviceId, ~fromSequence, ~toSequence, ~checksum)
-      Ok((
-        {
-          batchId,
-          deviceId,
-          fromSequence,
-          toSequence,
-          byteLength: String.length(blob),
-          checksum,
-          uploadedAt: now,
-        },
-        blob,
-      ))
+      Ok({
+        format: "takt-op-batch-v1",
+        protocolVersion: currentProtocolVersion,
+        schemaVersion: currentSyncSchemaVersion,
+        deviceId,
+        fromSequence,
+        toSequence,
+        operations: sorted->Array.map(SyncCodecs.encodeJournalOperation),
+        unknownFields: None,
+      })
     }
+  }
+
+// Encodes multiple immutable journal operations into ONE batch blob (never one-file-per-op).
+let encodeOperationBatch = (
+  ~deviceId: DeviceId.t,
+  ~ops: array<journalOperation>,
+  ~now: Types.timestamp,
+): result<(remoteBatchRef, opaqueBlob), string> =>
+  switch prepareOperationBatch(~deviceId, ~ops) {
+  | Error(e) => Error(e)
+  | Ok(batch) =>
+    let blob = encodeOperationBatchJson(batch)
+    let checksum = SyncCodecs.computeChecksum(blob)
+    let batchId = makeBatchId(
+      ~deviceId=batch.deviceId,
+      ~fromSequence=batch.fromSequence,
+      ~toSequence=batch.toSequence,
+      ~checksum,
+    )
+    Ok((
+      {
+        batchId,
+        deviceId: batch.deviceId,
+        fromSequence: batch.fromSequence,
+        toSequence: batch.toSequence,
+        byteLength: String.length(blob),
+        checksum,
+        uploadedAt: now,
+      },
+      blob,
+    ))
   }
 
 // Returns raw operation JSON items so SyncEngine.ingestRawJsonBatch can quarantine
@@ -454,4 +590,162 @@ let decodeOperationBatchRaw = (raw: opaqueBlob): result<array<JSON.t>, providerE
     }
   }
 }
+
+// --- Phase 4 encrypted provider boundary codecs ---
+//
+// Providers only transport opaqueBlob strings; encryption/decryption happens here
+// before blobs leave or after they arrive on the client.
+
+let cryptoErrorToProviderError = (err: SyncCrypto.cryptoError): providerError =>
+  switch err {
+  | WebCryptoUnavailable => Unavailable(SyncCrypto.cryptoErrorToString(err))
+  | InvalidPassphraseOrKey
+  | UnsupportedEnvelopeVersion(_)
+  | UnsupportedCipher(_)
+  | DecryptionFailed(_)
+  | EncryptionFailed(_) =>
+    CorruptPayload(SyncCrypto.cryptoErrorToString(err))
+  }
+
+let encodeEncryptedOperationBatchFromBatch = async (
+  ~dek: SyncCrypto.dek,
+  ~keyId: string,
+  ~batch: operationBatch,
+  ~now: Types.timestamp,
+): result<(remoteBatchRef, opaqueBlob), string> =>
+  if Array.length(batch.operations) == 0 {
+    Error("Cannot encode an empty operation batch.")
+  } else if batch.fromSequence < 1 || batch.toSequence < batch.fromSequence {
+    Error(
+      `Invalid batch sequence range ${Int.toString(batch.fromSequence)}..${Int.toString(batch.toSequence)}.`,
+    )
+  } else {
+    let plainBlob = encodeOperationBatchJson(batch)
+    switch await SyncCrypto.encrypt(
+      ~dek,
+      ~keyId,
+      ~plaintext=plainBlob,
+      ~aad=Some("takt-op-batch-v1"),
+    ) {
+    | Error(err) => Error(SyncCrypto.cryptoErrorToString(err))
+    | Ok(envelope) =>
+      let blob = SyncCrypto.encodeEnvelope(envelope)
+      let checksum = SyncCodecs.computeChecksum(blob)
+      let batchId = makeBatchId(
+        ~deviceId=batch.deviceId,
+        ~fromSequence=batch.fromSequence,
+        ~toSequence=batch.toSequence,
+        ~checksum,
+      )
+      Ok((
+        {
+          batchId,
+          deviceId: batch.deviceId,
+          fromSequence: batch.fromSequence,
+          toSequence: batch.toSequence,
+          byteLength: String.length(blob),
+          checksum,
+          uploadedAt: now,
+        },
+        blob,
+      ))
+    }
+  }
+
+let encodeEncryptedOperationBatch = async (
+  ~dek: SyncCrypto.dek,
+  ~keyId: string,
+  ~deviceId: DeviceId.t,
+  ~ops: array<journalOperation>,
+  ~now: Types.timestamp,
+): result<(remoteBatchRef, opaqueBlob), string> =>
+  switch prepareOperationBatch(~deviceId, ~ops) {
+  | Error(e) => Error(e)
+  | Ok(batch) =>
+    await encodeEncryptedOperationBatchFromBatch(~dek, ~keyId, ~batch, ~now)
+  }
+
+let decodeEncryptedOperationBatch = async (
+  ~dek: SyncCrypto.dek,
+  ~raw: opaqueBlob,
+): result<operationBatch, providerError> =>
+  switch SyncCrypto.decodeEnvelope(raw) {
+  | Error(err) => Error(cryptoErrorToProviderError(err))
+  | Ok(envelope) =>
+    switch await SyncCrypto.decrypt(~dek, ~envelope) {
+    | Error(err) => Error(cryptoErrorToProviderError(err))
+    | Ok(plaintext) => decodeOperationBatch(plaintext)
+    }
+  }
+
+let decodeEncryptedOperationBatchRaw = async (
+  ~dek: SyncCrypto.dek,
+  ~raw: opaqueBlob,
+): result<array<JSON.t>, providerError> =>
+  switch await decodeEncryptedOperationBatch(~dek, ~raw) {
+  | Error(e) => Error(e)
+  | Ok(batch) => Ok(batch.operations)
+  }
+
+let encodeEncryptedSnapshot = async (
+  ~dek: SyncCrypto.dek,
+  ~keyId: string,
+  ~snap: snapshot,
+  ~now: Types.timestamp,
+): result<(remoteSnapshotRef, opaqueBlob), string> =>
+  if !isSafePathSegment(snap.id) {
+    Error(`Invalid snapshotId "${snap.id}": must be a single safe path segment.`)
+  } else {
+    let plainBlob = JSON.stringify(SyncCodecs.encodeSnapshot(snap))
+    switch await SyncCrypto.encrypt(
+      ~dek,
+      ~keyId,
+      ~plaintext=plainBlob,
+      ~aad=Some("takt-snapshot-v1"),
+    ) {
+    | Error(err) => Error(SyncCrypto.cryptoErrorToString(err))
+    | Ok(envelope) =>
+      let blob = SyncCrypto.encodeEnvelope(envelope)
+      let checksum = SyncCodecs.computeChecksum(blob)
+      let hashTail = String.replace(checksum, "fnv1a64:", "")->String.slice(~start=0, ~end=8)
+      let snapshotId = `${snap.id}-${hashTail}`
+      Ok((
+        {
+          snapshotId,
+          coveredVector: snap.coveredVector,
+          schemaVersion: snap.schemaVersion,
+          byteLength: String.length(blob),
+          checksum,
+          createdAt: now,
+        },
+        blob,
+      ))
+    }
+  }
+
+let decodeEncryptedSnapshot = async (
+  ~dek: SyncCrypto.dek,
+  ~raw: opaqueBlob,
+): result<snapshot, providerError> =>
+  switch SyncCrypto.decodeEnvelope(raw) {
+  | Error(err) => Error(cryptoErrorToProviderError(err))
+  | Ok(envelope) =>
+    switch await SyncCrypto.decrypt(~dek, ~envelope) {
+    | Error(err) => Error(cryptoErrorToProviderError(err))
+    | Ok(plaintext) =>
+      let parsed = try {
+        Ok(JSON.parseOrThrow(plaintext))
+      } catch {
+      | JsExn(_) => Error(CorruptPayload("Snapshot is not valid JSON."))
+      }
+      switch parsed {
+      | Error(e) => Error(e)
+      | Ok(json) =>
+        switch SyncCodecs.decodeSnapshot(json) {
+        | Ok(snap) => Ok(snap)
+        | Error(msg) => Error(CorruptPayload(msg))
+        }
+      }
+    }
+  }
 

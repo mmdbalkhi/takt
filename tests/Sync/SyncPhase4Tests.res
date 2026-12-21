@@ -2,6 +2,7 @@
 // passphrase re-wrap, recovery key lifecycle, tamper detection, and forward compatibility.
 
 open SyncTypes
+open SyncCausality
 
 let passed = ref(0)
 let failed = ref(0)
@@ -20,6 +21,162 @@ let flipFirstBase64Char = (value: string): string => {
   let replacement = first == "A" ? "B" : "A"
   replacement ++ String.slice(value, ~start=1)
 }
+
+let devAUuid = "40404040-4040-4040-8040-404040404040"
+let devBUuid = "50505050-5050-4050-8050-505050505050"
+let devCUuid = "60606060-6060-4060-8060-606060606060"
+
+let makeTask = (~id: string, ~title: string): Types.task => {
+  id,
+  title,
+  description: "",
+  projectId: None,
+  planId: None,
+  planStepId: None,
+  status: Types.Todo,
+  priority: Types.Medium,
+  scheduledDate: Some({year: 2026, month: 12, day: 20}),
+  dueDate: None,
+  estimatedMinutes: Some(20),
+  tags: [],
+  checklist: [],
+  recurrence: Types.NoRepeat,
+  sortOrder: 0,
+  createdAt: 1700000000000.0,
+  updatedAt: 1700000000000.0,
+  completedAt: None,
+}
+
+type mockServer = {
+  files: Map.t<string, (string, string)>,
+  collections: Set.t<string>,
+  requests: array<WebDAVProvider.httpRequest>,
+  mutable etagCounter: int,
+}
+
+let makeMockServer = (): mockServer => {
+  files: Map.make(),
+  collections: Set.make(),
+  requests: [],
+  etagCounter: 0,
+}
+
+let urlToPath = (url: string): string => {
+  let schemeEnd = String.indexOf(url, "://")
+  let afterScheme = schemeEnd >= 0 ? String.slice(url, ~start=schemeEnd + 3) : url
+  let slashIdx = String.indexOf(afterScheme, "/")
+  slashIdx >= 0 ? String.slice(afterScheme, ~start=slashIdx) : "/"
+}
+
+let nextEtag = (srv: mockServer): string => {
+  srv.etagCounter = srv.etagCounter + 1
+  `"etag-${Int.toString(srv.etagCounter)}"`
+}
+
+let makeTransport = (srv: mockServer): WebDAVProvider.transport => async req => {
+  Array.push(srv.requests, req)
+  let path = urlToPath(req.url)
+
+  switch req.method {
+  | PROPFIND => Ok({status: 207, headers: Dict.make(), body: "<multistatus/>"})
+  | MKCOL =>
+    Set.add(srv.collections, path)
+    Ok({status: 201, headers: Dict.make(), body: ""})
+  | HEAD =>
+    switch Map.get(srv.files, path) {
+    | None => Ok({status: 404, headers: Dict.make(), body: ""})
+    | Some((_, etag)) =>
+      let h = Dict.make()
+      Dict.set(h, "etag", etag)
+      Ok({status: 200, headers: h, body: ""})
+    }
+  | GET =>
+    switch Map.get(srv.files, path) {
+    | None => Ok({status: 404, headers: Dict.make(), body: ""})
+    | Some((body, etag)) =>
+      let h = Dict.make()
+      Dict.set(h, "etag", etag)
+      Ok({status: 200, headers: h, body})
+    }
+  | PUT =>
+    let ifMatch = Dict.get(req.headers, "If-Match")
+    let ifNoneMatch = Dict.get(req.headers, "If-None-Match")
+    let existing = Map.get(srv.files, path)
+    let preconditionOk = switch (ifMatch, ifNoneMatch, existing) {
+    | (Some(expected), _, Some((_, actual))) => expected == actual
+    | (Some(_), _, None) => false
+    | (None, Some("*"), Some(_)) => false
+    | (None, Some("*"), None) => true
+    | _ => true
+    }
+    if !preconditionOk {
+      let h = Dict.make()
+      switch existing {
+      | Some((_, actual)) => Dict.set(h, "etag", actual)
+      | None => ()
+      }
+      Ok({status: 412, headers: h, body: "Precondition Failed"})
+    } else {
+      let newTag = nextEtag(srv)
+      let body = req.body->Option.getOr("")
+      Map.set(srv.files, path, (body, newTag))
+      let h = Dict.make()
+      Dict.set(h, "etag", newTag)
+      Ok({status: Option.isSome(existing) ? 204 : 201, headers: h, body: ""})
+    }
+  }
+}
+
+let openEngine = async (dbName: string, devUuid: string): (Storage.t, SyncEngine.t, DeviceId.t) => {
+  let _ = await IndexedDB.deleteDatabase(dbName)
+  let store = (await Storage.openStore(~dbName))->Result.getOrThrow
+  let dev =
+    (await SyncStorage.ensureLocalDevice(
+      store,
+      ~displayName=`Dev-${String.slice(devUuid, ~start=0, ~end=4)}`,
+      ~generateUuid=() => devUuid,
+      ~now=1700000000000.0,
+    ))->Result.getOrThrow
+  let engine = (await SyncEngine.hydrate(store, ~deviceId=dev.id))->Result.getOrThrow
+  (store, engine, dev.id)
+}
+
+let makeCfg = (~providerId: string): WebDAVProvider.webdavConfig => {
+  providerId,
+  baseUrl: "https://dav.example.test",
+  username: "alice",
+  password: "secret-password",
+  rootPath: "/takt",
+  requireHttps: true,
+  allowInsecureHttpForTests: false,
+  conditionalUpdateFallback: WebDAVProvider.AbortOnMissingEtag,
+}
+
+let mkOp = (
+  ~deviceId: DeviceId.t,
+  ~sequence: int,
+  ~payload: operationPayload,
+  ~timestamp: float,
+): journalOperation => {
+  id: OperationId.make(~deviceId, ~sequence)->Result.getOrThrow,
+  deviceId,
+  sequence,
+  protocolVersion: currentProtocolVersion,
+  schemaVersion: currentSyncSchemaVersion,
+  timestamp,
+  causalContext: VersionVector.empty(),
+  payload,
+  unknownFields: None,
+}
+
+let createTaskPayload = (~entityId: string, ~title: string): operationPayload =>
+  EntityCreate({
+    entityKind: TaskEntity,
+    entityId,
+    data: Codecs.encodeTask(makeTask(~id=entityId, ~title=title)),
+    position: Some("V"),
+    containerKey: Some("date:2026-12-20"),
+  })
 
 let run = async () => {
   passed := 0
@@ -416,6 +573,515 @@ let run = async () => {
     compatible == SyncCrypto.Compatible,
     "version compatibility mismatch",
   )
+
+  // 6. Encrypted provider boundary: batches, future schema/op preservation, snapshots
+  let idA = DeviceId.fromString(devAUuid)->Result.getOrThrow
+  let idB = DeviceId.fromString(devBUuid)->Result.getOrThrow
+  let opsA = [
+    mkOp(
+      ~deviceId=idA,
+      ~sequence=1,
+      ~payload=createTaskPayload(~entityId="t-1", ~title="Secret alpha title"),
+      ~timestamp=2000.0,
+    ),
+    mkOp(
+      ~deviceId=idA,
+      ~sequence=2,
+      ~payload=EntityUpdate({
+        entityKind: TaskEntity,
+        entityId: "t-1",
+        patch: TaskPatch({...emptyTaskPatch, title: Set("Secret beta title")}),
+      }),
+      ~timestamp=2001.0,
+    ),
+  ]
+
+  let encBatchRes = await SyncProvider.encodeEncryptedOperationBatch(
+    ~dek,
+    ~keyId="key-1",
+    ~deviceId=idA,
+    ~ops=opsA,
+    ~now=3000.0,
+  )
+  let (encBatchRef, encBatchBlob) = encBatchRes->Result.getOrThrow
+  let encBatchRes2 = await SyncProvider.encodeEncryptedOperationBatch(
+    ~dek,
+    ~keyId="key-1",
+    ~deviceId=idA,
+    ~ops=opsA,
+    ~now=3000.0,
+  )
+  let (encBatchRef2, encBatchBlob2) = encBatchRes2->Result.getOrThrow
+  let wrongDek = (await SyncCrypto.generateDek())->Result.getOrThrow
+  let decodedEncBatch = await SyncProvider.decodeEncryptedOperationBatch(~dek, ~raw=encBatchBlob)
+  let wrongKeyBatchDecode = await SyncProvider.decodeEncryptedOperationBatch(
+    ~dek=wrongDek,
+    ~raw=encBatchBlob,
+  )
+  let tamperedEncBatchBlob = switch SyncCrypto.decodeEnvelope(encBatchBlob) {
+  | Ok(env) =>
+    SyncCrypto.encodeEnvelope({
+      ...env,
+      ciphertextBase64: flipFirstBase64Char(env.ciphertextBase64),
+    })
+  | Error(_) => ""
+  }
+  let tamperedBatchDecode = await SyncProvider.decodeEncryptedOperationBatch(
+    ~dek,
+    ~raw=tamperedEncBatchBlob,
+  )
+  let emptyEncBatch = await SyncProvider.encodeEncryptedOperationBatch(
+    ~dek,
+    ~keyId="key-1",
+    ~deviceId=idA,
+    ~ops=[],
+    ~now=3000.0,
+  )
+  let mixedEncBatch = await SyncProvider.encodeEncryptedOperationBatch(
+    ~dek,
+    ~keyId="key-1",
+    ~deviceId=idB,
+    ~ops=opsA,
+    ~now=3000.0,
+  )
+
+  assertTrue(
+    "Encrypted operation batch hides plaintext, uses fresh nonces, round-trips, and rejects wrong key/tamper/empty/cross-device",
+    encBatchRef.fromSequence == 1 &&
+    encBatchRef.toSequence == 2 &&
+    encBatchRef.checksum == SyncCodecs.computeChecksum(encBatchBlob) &&
+    encBatchRef.byteLength == String.length(encBatchBlob) &&
+    encBatchRef.batchId != encBatchRef2.batchId &&
+    encBatchBlob != encBatchBlob2 &&
+    !String.includes(encBatchBlob, "Secret alpha title") &&
+    !String.includes(encBatchBlob, "Secret beta title") &&
+    !String.includes(encBatchBlob, "t-1") &&
+    !String.includes(encBatchBlob, "takt-op-batch-v1") &&
+    String.includes(encBatchBlob, "\"ciphertextBase64\"") &&
+    switch decodedEncBatch {
+    | Ok(batch) =>
+      batch.deviceId == idA &&
+      batch.fromSequence == 1 &&
+      batch.toSequence == 2 &&
+      Array.length(batch.operations) == 2
+    | Error(_) => false
+    } &&
+    switch wrongKeyBatchDecode {
+    | Error(SyncProvider.CorruptPayload(_)) => true
+    | _ => false
+    } &&
+    switch tamperedBatchDecode {
+    | Error(SyncProvider.CorruptPayload(_)) => true
+    | _ => false
+    } &&
+    Result.isError(emptyEncBatch) &&
+    Result.isError(mixedEncBatch),
+    "encrypted operation batch boundary mismatch",
+  )
+
+  let futureOp: journalOperation = {
+    ...mkOp(
+      ~deviceId=idA,
+      ~sequence=3,
+      ~payload=UnknownOperation({
+        opType: "entity.annotate_v99",
+        entityKind: Some("task"),
+        entityId: Some("t-1"),
+        rawPayload: JSON.Encode.object(
+          Dict.fromArray([("note", JSON.Encode.string("future payload"))]),
+        ),
+      }),
+      ~timestamp=2002.0,
+    ),
+    schemaVersion: currentSyncSchemaVersion + 1,
+    unknownFields: Some(
+      Dict.fromArray([("futureOpHeader", JSON.Encode.string("keep-op"))]),
+    ),
+  }
+  let futureBatch: SyncProvider.operationBatch = {
+    format: "takt-op-batch-v1",
+    protocolVersion: currentProtocolVersion,
+    schemaVersion: currentSyncSchemaVersion + 1,
+    deviceId: idA,
+    fromSequence: 1,
+    toSequence: 3,
+    operations: Array.concat(
+      opsA->Array.map(SyncCodecs.encodeJournalOperation),
+      [SyncCodecs.encodeJournalOperation(futureOp)],
+    ),
+    unknownFields: Some(
+      Dict.fromArray([("futureBatchField", JSON.Encode.string("keep-batch"))]),
+    ),
+  }
+  let futureEncRes = await SyncProvider.encodeEncryptedOperationBatchFromBatch(
+    ~dek,
+    ~keyId="key-1",
+    ~batch=futureBatch,
+    ~now=3010.0,
+  )
+  let (_, futureEncBlob) = futureEncRes->Result.getOrThrow
+  let decodedFutureBatch = (
+    await SyncProvider.decodeEncryptedOperationBatch(~dek, ~raw=futureEncBlob)
+  )->Result.getOrThrow
+  let reencodedFutureBatch = SyncProvider.encodeOperationBatchJson(decodedFutureBatch)
+  let futureOpDecodedOk = switch SyncCodecs.decodeJournalOperation(
+    decodedFutureBatch.operations->Array.getUnsafe(2),
+  ) {
+  | Ok(op) =>
+    op.schemaVersion == currentSyncSchemaVersion + 1 &&
+    switch op.unknownFields {
+    | Some(extra) => Codecs.getString(extra, "futureOpHeader") == Ok("keep-op")
+    | None => false
+    } &&
+    switch op.payload {
+    | UnknownOperation({opType, entityKind, entityId, rawPayload}) =>
+      opType == "entity.annotate_v99" &&
+      entityKind == Some("task") &&
+      entityId == Some("t-1") &&
+      String.includes(JSON.stringify(rawPayload), "future payload")
+    | _ => false
+    }
+  | Error(_) => false
+  }
+  let futureBatchUnknownOk = switch decodedFutureBatch.unknownFields {
+  | Some(extra) => Codecs.getString(extra, "futureBatchField") == Ok("keep-batch")
+  | None => false
+  }
+
+  assertTrue(
+    "Encrypted batch round-trip preserves newer schemaVersion, unknown future op type, and unknown fields",
+    decodedFutureBatch.schemaVersion == currentSyncSchemaVersion + 1 &&
+    decodedFutureBatch.protocolVersion == currentProtocolVersion &&
+    futureBatchUnknownOk &&
+    futureOpDecodedOk &&
+    !String.includes(futureEncBlob, "future payload") &&
+    !String.includes(futureEncBlob, "keep-batch") &&
+    String.includes(reencodedFutureBatch, "keep-batch") &&
+    String.includes(reencodedFutureBatch, "future payload") &&
+    String.includes(reencodedFutureBatch, "entity.annotate_v99"),
+    "future schema/op preservation through encrypted batch failed",
+  )
+
+  let snapState = JSON.Encode.object(
+    Dict.fromArray([("note", JSON.Encode.string("snapshot secret data"))]),
+  )
+  let snapStateRaw = JSON.stringify(snapState)
+  let snap: snapshot = {
+    id: "snap-secret-1",
+    schemaVersion: currentSyncSchemaVersion,
+    protocolVersion: currentProtocolVersion,
+    createdAt: 3020.0,
+    coveredVector: VersionVector.set(VersionVector.empty(), idA, 2),
+    checksum: SyncCodecs.computeChecksum(snapStateRaw),
+    state: snapState,
+  }
+  let snapEncRes = await SyncProvider.encodeEncryptedSnapshot(
+    ~dek,
+    ~keyId="key-1",
+    ~snap,
+    ~now=3020.0,
+  )
+  let (snapRef, snapBlob) = snapEncRes->Result.getOrThrow
+  let decodedSnapRes = await SyncProvider.decodeEncryptedSnapshot(~dek, ~raw=snapBlob)
+  let wrongKeySnapRes = await SyncProvider.decodeEncryptedSnapshot(~dek=wrongDek, ~raw=snapBlob)
+  let tamperedSnapBlob = switch SyncCrypto.decodeEnvelope(snapBlob) {
+  | Ok(env) =>
+    SyncCrypto.encodeEnvelope({
+      ...env,
+      ciphertextBase64: flipFirstBase64Char(env.ciphertextBase64),
+    })
+  | Error(_) => ""
+  }
+  let tamperedSnapRes = await SyncProvider.decodeEncryptedSnapshot(
+    ~dek,
+    ~raw=tamperedSnapBlob,
+  )
+  let snapshotRoundTripOk = switch decodedSnapRes {
+  | Ok(decoded) =>
+    decoded.id == snap.id &&
+    decoded.schemaVersion == snap.schemaVersion &&
+    decoded.protocolVersion == snap.protocolVersion &&
+    decoded.createdAt == snap.createdAt &&
+    decoded.checksum == snap.checksum &&
+    VersionVector.isEqual(decoded.coveredVector, snap.coveredVector) &&
+    JSON.stringify(decoded.state) == snapStateRaw
+  | Error(_) => false
+  }
+
+  assertTrue(
+    "Encrypted snapshot round-trips opaque state, derives wire snapshotId, and rejects wrong key/tamper",
+    String.startsWith(snapRef.snapshotId, "snap-secret-1-") &&
+    snapRef.snapshotId != snap.id &&
+    snapRef.checksum == SyncCodecs.computeChecksum(snapBlob) &&
+    snapRef.byteLength == String.length(snapBlob) &&
+    !String.includes(snapBlob, "snapshot secret data") &&
+    !String.includes(snapBlob, "snap-secret-1") &&
+    snapshotRoundTripOk &&
+    switch wrongKeySnapRes {
+    | Error(SyncProvider.CorruptPayload(_)) => true
+    | _ => false
+    } &&
+    switch tamperedSnapRes {
+    | Error(SyncProvider.CorruptPayload(_)) => true
+    | _ => false
+    },
+    "encrypted snapshot boundary mismatch",
+  )
+
+  // 7. Full encrypted coordinator sync over mock WebDAV, wrong-key safety, schema preservation
+  let srv = makeMockServer()
+  let davA = WebDAVProvider.create(
+    ~config=makeCfg(~providerId="webdav-e2ee"),
+    ~transport=makeTransport(srv),
+  )->Result.getOrThrow
+  let (sA, eA, idAEngine) = await openEngine("yatl_p4_a", devAUuid)
+  let (sB, eB, _) = await openEngine("yatl_p4_b", devBUuid)
+  let (sC, eC, _) = await openEngine("yatl_p4_c", devCUuid)
+  let encConfig: SyncCoordinator.encryptionConfig = {dek, keyId: "key-1"}
+
+  let _ = await SyncEngine.appendLocalOperation(
+    eA,
+    ~payload=EntityCreate({
+      entityKind: TaskEntity,
+      entityId: "t-1",
+      data: Codecs.encodeTask(makeTask(~id="t-1", ~title="Encrypted alpha title")),
+      position: Some("V"),
+      containerKey: Some("date:2026-12-20"),
+    }),
+    ~timestamp=4000.0,
+  )
+  let _ = await SyncEngine.appendLocalOperation(
+    eA,
+    ~payload=EntityUpdate({
+      entityKind: TaskEntity,
+      entityId: "t-1",
+      patch: TaskPatch({...emptyTaskPatch, title: Set("Encrypted alpha updated")}),
+    }),
+    ~timestamp=4001.0,
+  )
+  let _ = await SyncEngine.appendLocalOperation(
+    eA,
+    ~payload=EntityCreate({
+      entityKind: TaskEntity,
+      entityId: "t-2",
+      data: Codecs.encodeTask(makeTask(~id="t-2", ~title="Encrypted beta title")),
+      position: Some("k"),
+      containerKey: Some("date:2026-12-20"),
+    }),
+    ~timestamp=4002.0,
+  )
+
+  let coordA = SyncCoordinator.create(eA)
+  SyncCoordinator.registerProvider(coordA, WebDAVProvider.asAdapter(davA))
+  let syncA = await SyncCoordinator.syncProvider(
+    coordA,
+    ~providerId="webdav-e2ee",
+    ~now=4010.0,
+    ~encryption=Some(encConfig),
+  )
+  let batchPaths = []
+  srv.files->Map.forEachWithKey((_, k) => {
+    if (
+      String.startsWith(k, `/takt/operations/${DeviceId.toString(idAEngine)}/`) &&
+      String.endsWith(k, ".enc")
+    ) {
+      Array.push(batchPaths, k)
+    }
+  })
+  let storedBatchBlob = switch batchPaths->Array.get(0)->Option.flatMap(p => Map.get(srv.files, p)) {
+  | Some((body, _)) => body
+  | None => ""
+  }
+  let manifestRawAfterA = switch Map.get(srv.files, "/takt/manifest.enc") {
+  | Some((body, _)) => body
+  | None => ""
+  }
+  let manifestAfterA = SyncProvider.decodeManifest(manifestRawAfterA)
+
+  assertTrue(
+    "Encrypted coordinator pushes one opaque batch and manifest with encryptionKeyId; plaintext never reaches WebDAV",
+    switch syncA {
+    | Ok(out) =>
+      out.pushedBatches == 1 &&
+      out.pushedOperations == 3 &&
+      VersionVector.get(out.state.acknowledgedVector, idAEngine) == 3
+    | Error(_) => false
+    } &&
+    Array.length(batchPaths) == 1 &&
+    String.length(storedBatchBlob) > 0 &&
+    !String.includes(storedBatchBlob, "Encrypted alpha title") &&
+    !String.includes(storedBatchBlob, "Encrypted beta title") &&
+    !String.includes(storedBatchBlob, "t-1") &&
+    !String.includes(storedBatchBlob, "takt-op-batch-v1") &&
+    String.includes(storedBatchBlob, "\"ciphertextBase64\"") &&
+    switch manifestAfterA {
+    | Ok(m) =>
+      m.encryptionKeyId == Some("key-1") &&
+      m.schemaVersion == currentSyncSchemaVersion &&
+      Array.length(m.batches) == 1
+    | Error(_) => false
+    },
+    "encrypted coordinator push leaked plaintext or manifest mismatch",
+  )
+
+  let davB = WebDAVProvider.create(
+    ~config=makeCfg(~providerId="webdav-e2ee"),
+    ~transport=makeTransport(srv),
+  )->Result.getOrThrow
+  let coordB = SyncCoordinator.create(eB)
+  SyncCoordinator.registerProvider(coordB, WebDAVProvider.asAdapter(davB))
+  let syncB1 = await SyncCoordinator.syncProvider(
+    coordB,
+    ~providerId="webdav-e2ee",
+    ~now=4020.0,
+    ~encryption=Some(encConfig),
+  )
+  let syncB2 = await SyncCoordinator.syncProvider(
+    coordB,
+    ~providerId="webdav-e2ee",
+    ~now=4021.0,
+    ~encryption=Some(encConfig),
+  )
+  assertTrue(
+    "Device B decrypts the WebDAV batch, converges, and repeated encrypted sync is idempotent",
+    switch (syncB1, syncB2) {
+    | (Ok(r1), Ok(r2)) =>
+      r1.pulledBatches == 1 &&
+      r1.pulledReport.applied == 3 &&
+      r2.pulledBatches == 0 &&
+      r2.pushedBatches == 0
+    | _ => false
+    } &&
+    Map.get(eB.replayState.tasks, "t-1")->Option.mapOr("", t => t.title) ==
+      "Encrypted alpha updated" &&
+    Option.isSome(Map.get(eB.replayState.tasks, "t-2")),
+    "encrypted Device B pull or idempotency mismatch",
+  )
+
+  let _ = await SyncEngine.appendLocalOperation(
+    eB,
+    ~payload=EntityUpdate({
+      entityKind: TaskEntity,
+      entityId: "t-2",
+      patch: TaskPatch({...emptyTaskPatch, title: Set("B encrypted edit")}),
+    }),
+    ~timestamp=4030.0,
+  )
+  // Simulate a future client bumping manifest schemaVersion; B must preserve it.
+  switch Map.get(srv.files, "/takt/manifest.enc") {
+  | Some((raw, _)) =>
+    switch SyncProvider.decodeManifest(raw) {
+    | Ok(m) =>
+      let futureManifest: SyncProvider.manifest = {
+        ...m,
+        schemaVersion: currentSyncSchemaVersion + 1,
+        revision: m.revision + 1,
+        updatedAt: 4035.0,
+      }
+      Map.set(
+        srv.files,
+        "/takt/manifest.enc",
+        (SyncProvider.encodeManifest(futureManifest), nextEtag(srv)),
+      )
+    | Error(_) => ()
+    }
+  | None => ()
+  }
+  let syncB3 = await SyncCoordinator.syncProvider(
+    coordB,
+    ~providerId="webdav-e2ee",
+    ~now=4040.0,
+    ~encryption=Some(encConfig),
+  )
+  let manifestAfterB3 = switch Map.get(srv.files, "/takt/manifest.enc") {
+  | Some((raw, _)) => SyncProvider.decodeManifest(raw)
+  | None => Error(SyncProvider.CorruptPayload("manifest missing"))
+  }
+  let bBatchPaths = []
+  srv.files->Map.forEachWithKey((_, k) => {
+    if String.startsWith(k, `/takt/operations/${devBUuid}/`) && String.endsWith(k, ".enc") {
+      Array.push(bBatchPaths, k)
+    }
+  })
+  let bBatchBlob = switch bBatchPaths->Array.get(0)->Option.flatMap(p => Map.get(srv.files, p)) {
+  | Some((body, _)) => body
+  | None => ""
+  }
+  assertTrue(
+    "Coordinator preserves newer remote schemaVersion and keeps uploaded B batch encrypted",
+    switch syncB3 {
+    | Ok(out) => out.pushedBatches == 1 && out.pushedOperations == 1
+    | Error(_) => false
+    } &&
+    Array.length(bBatchPaths) == 1 &&
+    String.length(bBatchBlob) > 0 &&
+    !String.includes(bBatchBlob, "B encrypted edit") &&
+    switch manifestAfterB3 {
+    | Ok(m) =>
+      m.schemaVersion == currentSyncSchemaVersion + 1 &&
+      m.encryptionKeyId == Some("key-1") &&
+      Array.length(m.batches) == 2
+    | Error(_) => false
+    } &&
+    Map.get(eB.replayState.tasks, "t-2")->Option.mapOr("", t => t.title) == "B encrypted edit",
+    "newer schema preservation or encrypted B upload mismatch",
+  )
+
+  let davC = WebDAVProvider.create(
+    ~config=makeCfg(~providerId="webdav-e2ee"),
+    ~transport=makeTransport(srv),
+  )->Result.getOrThrow
+  let coordC = SyncCoordinator.create(eC)
+  SyncCoordinator.registerProvider(coordC, WebDAVProvider.asAdapter(davC))
+  let manifestRevBefore = switch manifestAfterB3 {
+  | Ok(m) => m.revision
+  | Error(_) => -1
+  }
+  let fileCountBefore = Map.size(srv.files)
+  let wrongSyncC = await SyncCoordinator.syncProvider(
+    coordC,
+    ~providerId="webdav-e2ee",
+    ~now=4050.0,
+    ~encryption=Some({dek: wrongDek, keyId: "key-1"}),
+  )
+  let manifestAfterWrong = switch Map.get(srv.files, "/takt/manifest.enc") {
+  | Some((raw, _)) => SyncProvider.decodeManifest(raw)
+  | None => Error(SyncProvider.CorruptPayload("manifest missing"))
+  }
+  let providerStateC = await SyncStorage.loadProviderSyncState(sC, ~providerId="webdav-e2ee")
+  assertTrue(
+    "Wrong DEK fails cleanly without mutating local state, advancing sync metadata, or changing remote storage",
+    switch wrongSyncC {
+    | Error(failure) =>
+      switch failure.error {
+      | SyncEngine.SyncFailed(msg) => String.includes(msg, "Decryption failed")
+      | _ => false
+      }
+    | Ok(_) => false
+    } &&
+    Map.size(eC.replayState.tasks) == 0 &&
+    VersionVector.get(eC.contiguousVector, idAEngine) == 0 &&
+    Map.size(srv.files) == fileCountBefore &&
+    switch manifestAfterWrong {
+    | Ok(m) => m.revision == manifestRevBefore
+    | Error(_) => false
+    } &&
+    switch providerStateC {
+    | Ok(Some(ps)) =>
+      VersionVector.get(ps.acknowledgedVector, idAEngine) == 0 &&
+      Option.isNone(ps.lastSuccessfulSync) &&
+      switch ps.status {
+      | ErrorStatus(_) => true
+      | _ => false
+      }
+    | _ => false
+    },
+    "wrong-key sync failure safety violated",
+  )
+
+  Storage.close(sA)
+  Storage.close(sB)
+  Storage.close(sC)
 
   {"passed": passed.contents, "failed": failed.contents}
 }

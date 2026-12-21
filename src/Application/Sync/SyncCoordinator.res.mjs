@@ -8,6 +8,7 @@ import * as SyncProvider from "./SyncProvider.res.mjs";
 import * as Primitive_int from "@rescript/runtime/lib/es6/Primitive_int.js";
 import * as Stdlib_Option from "@rescript/runtime/lib/es6/Stdlib_Option.js";
 import * as SyncCausality from "../../Domain/Sync/SyncCausality.res.mjs";
+import * as Primitive_option from "@rescript/runtime/lib/es6/Primitive_option.js";
 import * as Primitive_string from "@rescript/runtime/lib/es6/Primitive_string.js";
 
 function create(engine) {
@@ -74,7 +75,8 @@ function selectMissingBatches(remoteBatches, localContiguous) {
   return missing;
 }
 
-function buildPendingBatches(allLocalOps, remoteObserved, maxBatchOps, now) {
+async function buildPendingBatches(allLocalOps, remoteObserved, maxBatchOps, now, encryptionOpt) {
+  let encryption = encryptionOpt !== undefined ? Primitive_option.valFromOption(encryptionOpt) : undefined;
   let safeMax = maxBatchOps < 1 ? 1 : maxBatchOps;
   let byDevice = new Map();
   allLocalOps.forEach(op => {
@@ -94,33 +96,38 @@ function buildPendingBatches(allLocalOps, remoteObserved, maxBatchOps, now) {
     }
     bucket.push(op);
   });
-  let out = [];
-  let totalOps = {
-    contents: 0
-  };
-  let errRef = {
-    contents: undefined
-  };
+  let slices = [];
   byDevice.forEach(ops => {
-    if (!Stdlib_Option.isNone(errRef.contents)) {
-      return;
-    }
     ops.sort((a, b) => Primitive_int.compare(a.sequence, b.sequence));
     let i = 0;
-    while (i < ops.length && Stdlib_Option.isNone(errRef.contents)) {
+    while (i < ops.length) {
       let slice = ops.slice(i, i + safeMax | 0);
       let devId = slice[0].deviceId;
-      let msg = SyncProvider.encodeOperationBatch(devId, slice, now);
-      if (msg.TAG === "Ok") {
-        out.push(msg._0);
-        totalOps.contents = totalOps.contents + slice.length | 0;
-      } else {
-        errRef.contents = msg._0;
-      }
+      slices.push([
+        devId,
+        slice
+      ]);
       i = i + safeMax | 0;
     };
   });
-  let e = errRef.contents;
+  let out = [];
+  let totalOps = 0;
+  let errRef;
+  for (let idx = 0, idx_finish = slices.length; idx < idx_finish; ++idx) {
+    if (Stdlib_Option.isNone(errRef)) {
+      let match = slices[idx];
+      let slice = match[1];
+      let devId = match[0];
+      let encoded = encryption !== undefined ? await SyncProvider.encodeEncryptedOperationBatch(encryption.dek, encryption.keyId, devId, slice, now) : SyncProvider.encodeOperationBatch(devId, slice, now);
+      if (encoded.TAG === "Ok") {
+        out.push(encoded._0);
+        totalOps = totalOps + slice.length | 0;
+      } else {
+        errRef = encoded._0;
+      }
+    }
+  }
+  let e = errRef;
   if (e !== undefined) {
     return {
       TAG: "Error",
@@ -131,7 +138,7 @@ function buildPendingBatches(allLocalOps, remoteObserved, maxBatchOps, now) {
       TAG: "Ok",
       _0: [
         out,
-        totalOps.contents
+        totalOps
       ]
     };
   }
@@ -165,9 +172,10 @@ function mergeBatchRefs(existing, added) {
   return out;
 }
 
-async function syncProvider(coord, providerId, now, maxBatchOpsOpt, maxManifestRetriesOpt) {
+async function syncProvider(coord, providerId, now, maxBatchOpsOpt, maxManifestRetriesOpt, encryptionOpt) {
   let maxBatchOps = maxBatchOpsOpt !== undefined ? maxBatchOpsOpt : 50;
   let maxManifestRetries = maxManifestRetriesOpt !== undefined ? maxManifestRetriesOpt : 3;
+  let encryption = encryptionOpt !== undefined ? Primitive_option.valFromOption(encryptionOpt) : undefined;
   let adapter = coord.providers.get(providerId);
   if (adapter === undefined) {
     return {
@@ -221,13 +229,14 @@ async function syncProvider(coord, providerId, now, maxBatchOpsOpt, maxManifestR
             let batchRef = missingBatches[i];
             let err$1 = await adapter.pullBatch(batchRef);
             if (err$1.TAG === "Ok") {
-              let err$2 = SyncProvider.decodeOperationBatchRaw(err$1._0);
-              if (err$2.TAG === "Ok") {
-                let r = await SyncEngine.ingestRawJsonBatch(coord.engine, err$2._0, now);
+              let blob = err$1._0;
+              let decoded = encryption !== undefined ? await SyncProvider.decodeEncryptedOperationBatchRaw(encryption.dek, blob) : SyncProvider.decodeOperationBatchRaw(blob);
+              if (decoded.TAG === "Ok") {
+                let r = await SyncEngine.ingestRawJsonBatch(coord.engine, decoded._0, now);
                 totalReport.contents = mergeBatchReports(totalReport.contents, r);
                 pulledBatches.contents = pulledBatches.contents + 1 | 0;
               } else {
-                pullErr = SyncProvider.providerErrorToMessage(err$2._0);
+                pullErr = SyncProvider.providerErrorToMessage(decoded._0);
               }
             } else {
               pullErr = SyncProvider.providerErrorToMessage(err$1._0);
@@ -243,7 +252,7 @@ async function syncProvider(coord, providerId, now, maxBatchOpsOpt, maxManifestR
         } else {
           let se = await SyncStorage.loadAllOperations(coord.engine.storage);
           if (se.TAG === "Ok") {
-            let msg$1 = buildPendingBatches(se._0, remoteObserved, maxBatchOps, now);
+            let msg$1 = await buildPendingBatches(se._0, remoteObserved, maxBatchOps, now, Primitive_option.some(encryption));
             if (msg$1.TAG === "Ok") {
               let match = msg$1._0;
               let opsCount = match[1];
@@ -257,16 +266,16 @@ async function syncProvider(coord, providerId, now, maxBatchOpsOpt, maxManifestR
                   if (Stdlib_Option.isSome(uploadedRefs.get(batchRef$1.batchId))) {
                     newBatchRefs.push(batchRef$1);
                   } else {
-                    let err$3 = await adapter.pushBatch(batchRef$1, match$1[1]);
-                    if (err$3.TAG === "Ok") {
-                      let res = err$3._0;
+                    let err$2 = await adapter.pushBatch(batchRef$1, match$1[1]);
+                    if (err$2.TAG === "Ok") {
+                      let res = err$2._0;
                       uploadedRefs.set(res.batchRef.batchId, res.batchRef);
                       newBatchRefs.push(res.batchRef);
                       if (!res.alreadyExisted) {
                         pushedBatches.contents = pushedBatches.contents + 1 | 0;
                       }
                     } else {
-                      pushErr = SyncProvider.providerErrorToMessage(err$3._0);
+                      pushErr = SyncProvider.providerErrorToMessage(err$2._0);
                     }
                   }
                 }
@@ -285,18 +294,19 @@ async function syncProvider(coord, providerId, now, maxBatchOpsOpt, maxManifestR
                 let needsManifestPush = Stdlib_Option.isNone(remoteManifest) || newBatchRefs.length !== 0;
                 if (needsManifestPush) {
                   let nextRevision = remoteManifest !== undefined ? remoteManifest.revision + 1 | 0 : 1;
+                  let mergedSchemaVersion = remoteManifest !== undefined && remoteManifest.schemaVersion > SyncTypes.currentSyncSchemaVersion ? remoteManifest.schemaVersion : SyncTypes.currentSyncSchemaVersion;
+                  let mergedEncryptionKeyId = encryption !== undefined ? encryption.keyId : Stdlib_Option.flatMap(remoteManifest, m => m.encryptionKeyId);
                   let mergedManifest_batches = mergeBatchRefs(remoteBatches, newBatchRefs);
                   let mergedManifest_latestSnapshot = Stdlib_Option.flatMap(remoteManifest, m => m.latestSnapshot);
-                  let mergedManifest_encryptionKeyId = Stdlib_Option.flatMap(remoteManifest, m => m.encryptionKeyId);
                   let mergedManifest = {
                     protocolVersion: SyncTypes.currentProtocolVersion,
-                    schemaVersion: SyncTypes.currentSyncSchemaVersion,
+                    schemaVersion: mergedSchemaVersion,
                     revision: nextRevision,
                     updatedAt: now,
                     observedVector: ackVector,
                     batches: mergedManifest_batches,
                     latestSnapshot: mergedManifest_latestSnapshot,
-                    encryptionKeyId: mergedManifest_encryptionKeyId
+                    encryptionKeyId: mergedEncryptionKeyId
                   };
                   let write_expectedRevision = Stdlib_Option.map(remoteManifest, m => m.revision);
                   let write = {
@@ -314,11 +324,11 @@ async function syncProvider(coord, providerId, now, maxBatchOpsOpt, maxManifestR
                       ]
                     };
                   } else {
-                    let err$4 = pushedEnv._0;
-                    if (!(err$4.TAG === "PreconditionFailed" && attempt <= maxManifestRetries)) {
+                    let err$3 = pushedEnv._0;
+                    if (!(err$3.TAG === "PreconditionFailed" && attempt <= maxManifestRetries)) {
                       finalResult = {
                         TAG: "Error",
-                        _0: SyncProvider.providerErrorToMessage(err$4)
+                        _0: SyncProvider.providerErrorToMessage(err$3)
                       };
                     }
                   }
@@ -385,14 +395,15 @@ async function syncProvider(coord, providerId, now, maxBatchOpsOpt, maxManifestR
   }
 }
 
-async function syncAllProviders(coord, now, maxBatchOpsOpt, maxManifestRetriesOpt) {
+async function syncAllProviders(coord, now, maxBatchOpsOpt, maxManifestRetriesOpt, encryptionOpt) {
   let maxBatchOps = maxBatchOpsOpt !== undefined ? maxBatchOpsOpt : 50;
   let maxManifestRetries = maxManifestRetriesOpt !== undefined ? maxManifestRetriesOpt : 3;
+  let encryption = encryptionOpt !== undefined ? Primitive_option.valFromOption(encryptionOpt) : undefined;
   let ids = listProviderIds(coord);
   let results = [];
   for (let i = 0, i_finish = ids.length; i < i_finish; ++i) {
     let pid = ids[i];
-    let r = await syncProvider(coord, pid, now, maxBatchOps, maxManifestRetries);
+    let r = await syncProvider(coord, pid, now, maxBatchOps, maxManifestRetries, Primitive_option.some(encryption));
     results.push(r);
   }
   return results;
