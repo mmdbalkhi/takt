@@ -10,6 +10,7 @@ import * as AppState from "../../src/Application/AppState.res.mjs";
 import * as Commands from "../../src/Application/Commands.res.mjs";
 import * as DateOnly from "../../src/Domain/DateOnly.res.mjs";
 import * as IndexedDB from "../../src/Infrastructure/IndexedDB.res.mjs";
+import * as Migrations from "../../src/Infrastructure/Migrations.res.mjs";
 import * as ExportImport from "../../src/Infrastructure/ExportImport.res.mjs";
 import * as Stdlib_Option from "@rescript/runtime/lib/es6/Stdlib_Option.js";
 import * as Stdlib_Result from "@rescript/runtime/lib/es6/Stdlib_Result.js";
@@ -42,15 +43,19 @@ async function run() {
   if (e.TAG === "Ok") {
     let store1 = e._0;
     let match = await Storage.getSchemaVersion(store1);
+    let exit = 0;
     if (match.TAG === "Ok") {
       let v = match._0;
       if (v !== undefined) {
-        assertTrue("Schema version metadata recorded as 1", v === 1, `got ` + v.toString());
+        assertTrue(`Schema version metadata recorded as ` + Migrations.currentVersion.toString(), v === Migrations.currentVersion, `got ` + v.toString());
       } else {
-        assertTrue("Schema version metadata recorded as 1", false, "missing schemaVersion");
+        exit = 1;
       }
     } else {
-      assertTrue("Schema version metadata recorded as 1", false, "missing schemaVersion");
+      exit = 1;
+    }
+    if (exit === 1) {
+      assertTrue(`Schema version metadata recorded as ` + Migrations.currentVersion.toString(), false, "missing schemaVersion");
     }
     let today = Stdlib_Result.getOr(DateOnly.fromString("2026-12-19"), {
       year: 2026,

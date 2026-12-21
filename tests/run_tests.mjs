@@ -1,6 +1,8 @@
 import 'fake-indexeddb/auto';
 import { run as runDomainTests } from './Domain/DomainTests.res.mjs';
 import { run as runStorageTests } from './Infrastructure/StorageTests.res.mjs';
+import { run as runSyncPhase1Tests } from './Sync/SyncPhase1Tests.res.mjs';
+import { run as runSyncPhase2Tests } from './Sync/SyncPhase2Tests.res.mjs';
 
 console.log('--- yatl Domain Tests ---');
 const domainRes = runDomainTests();
@@ -8,8 +10,14 @@ const domainRes = runDomainTests();
 console.log('\n--- yatl IndexedDB Storage Tests ---');
 const storageRes = await runStorageTests();
 
-const totalPassed = domainRes.passed + storageRes.passed;
-const totalFailed = domainRes.failed + storageRes.failed;
+console.log('\n--- yatl Sync Phase 1 Tests ---');
+const sync1Res = await runSyncPhase1Tests();
+
+console.log('\n--- yatl Sync Phase 2 Tests ---');
+const sync2Res = await runSyncPhase2Tests();
+
+const totalPassed = domainRes.passed + storageRes.passed + sync1Res.passed + sync2Res.passed;
+const totalFailed = domainRes.failed + storageRes.failed + sync1Res.failed + sync2Res.failed;
 
 console.log(`\nSummary: ${totalPassed} passed, ${totalFailed} failed`);
 if (totalFailed > 0) {

@@ -16,7 +16,19 @@ let activityEvents = "activityEvents";
 
 let metadata = "metadata";
 
-let all = [
+let operations = "operations";
+
+let snapshots = "snapshots";
+
+let devices = "devices";
+
+let syncState = "sync_state";
+
+let conflicts = "conflicts";
+
+let settings = "settings";
+
+let allV1 = [
   projects,
   tasks,
   plans,
@@ -26,6 +38,17 @@ let all = [
   metadata
 ];
 
+let allV2Sync = [
+  operations,
+  snapshots,
+  devices,
+  syncState,
+  conflicts,
+  settings
+];
+
+let all = allV1.concat(allV2Sync);
+
 let Stores = {
   projects: projects,
   tasks: tasks,
@@ -34,6 +57,14 @@ let Stores = {
   workSessions: workSessions,
   activityEvents: activityEvents,
   metadata: metadata,
+  operations: operations,
+  snapshots: snapshots,
+  devices: devices,
+  syncState: syncState,
+  conflicts: conflicts,
+  settings: settings,
+  allV1: allV1,
+  allV2Sync: allV2Sync,
   all: all
 };
 
@@ -42,111 +73,51 @@ let v1Stores = [
     name: projects,
     keyPath: "id",
     indexes: [
-      {
-        name: "archived",
-        keyPath: "archived",
-        unique: false
-      },
-      {
-        name: "name",
-        keyPath: "name",
-        unique: false
-      }
+      IndexedDB.stringIndex("archived", "archived", undefined),
+      IndexedDB.stringIndex("name", "name", undefined)
     ]
   },
   {
     name: tasks,
     keyPath: "id",
     indexes: [
-      {
-        name: "status",
-        keyPath: "status",
-        unique: false
-      },
-      {
-        name: "projectId",
-        keyPath: "projectId",
-        unique: false
-      },
-      {
-        name: "scheduledDate",
-        keyPath: "scheduledDate",
-        unique: false
-      },
-      {
-        name: "dueDate",
-        keyPath: "dueDate",
-        unique: false
-      }
+      IndexedDB.stringIndex("status", "status", undefined),
+      IndexedDB.stringIndex("projectId", "projectId", undefined),
+      IndexedDB.stringIndex("scheduledDate", "scheduledDate", undefined),
+      IndexedDB.stringIndex("dueDate", "dueDate", undefined)
     ]
   },
   {
     name: plans,
     keyPath: "id",
     indexes: [
-      {
-        name: "status",
-        keyPath: "status",
-        unique: false
-      },
-      {
-        name: "projectId",
-        keyPath: "projectId",
-        unique: false
-      }
+      IndexedDB.stringIndex("status", "status", undefined),
+      IndexedDB.stringIndex("projectId", "projectId", undefined)
     ]
   },
   {
     name: dependencies,
     keyPath: "id",
     indexes: [
-      {
-        name: "predecessorId",
-        keyPath: "predecessorId",
-        unique: false
-      },
-      {
-        name: "successorId",
-        keyPath: "successorId",
-        unique: false
-      }
+      IndexedDB.stringIndex("predecessorId", "predecessorId", undefined),
+      IndexedDB.stringIndex("successorId", "successorId", undefined)
     ]
   },
   {
     name: workSessions,
     keyPath: "id",
     indexes: [
-      {
-        name: "taskId",
-        keyPath: "taskId",
-        unique: false
-      },
-      {
-        name: "startedAt",
-        keyPath: "startedAt",
-        unique: false
-      }
+      IndexedDB.stringIndex("taskId", "taskId", undefined),
+      IndexedDB.stringIndex("startedAt", "startedAt", undefined)
     ]
   },
   {
     name: activityEvents,
     keyPath: "id",
     indexes: [
-      {
-        name: "entityId",
-        keyPath: "entityId",
-        unique: false
-      },
-      {
-        name: "occurredAt",
-        keyPath: "occurredAt",
-        unique: false
-      },
-      {
-        name: "eventType",
-        keyPath: "eventType",
-        unique: false
-      }
+      IndexedDB.stringIndex("entityId", "entityId", undefined),
+      IndexedDB.stringIndex("occurredAt", "occurredAt", undefined),
+      IndexedDB.stringIndex("eventType", "eventType", undefined)
     ]
   },
   {
@@ -156,22 +127,83 @@ let v1Stores = [
   }
 ];
 
+let v2SyncStores = [
+  {
+    name: operations,
+    keyPath: "id",
+    indexes: [
+      IndexedDB.stringIndex("deviceId", "deviceId", undefined),
+      IndexedDB.stringIndex("sequence", "sequence", undefined),
+      IndexedDB.stringIndex("entityId", "entityId", undefined),
+      IndexedDB.stringIndex("entityKind", "entityKind", undefined),
+      IndexedDB.stringIndex("opType", "opType", undefined),
+      IndexedDB.stringIndex("timestamp", "timestamp", undefined),
+      IndexedDB.compoundIndex("deviceId_sequence", [
+        "deviceId",
+        "sequence"
+      ], true)
+    ]
+  },
+  {
+    name: snapshots,
+    keyPath: "id",
+    indexes: [
+      IndexedDB.stringIndex("createdAt", "createdAt", undefined),
+      IndexedDB.stringIndex("schemaVersion", "schemaVersion", undefined)
+    ]
+  },
+  {
+    name: devices,
+    keyPath: "id",
+    indexes: [
+      IndexedDB.stringIndex("displayName", "displayName", undefined),
+      IndexedDB.stringIndex("revokedAt", "revokedAt", undefined)
+    ]
+  },
+  {
+    name: syncState,
+    keyPath: "providerId",
+    indexes: [
+      IndexedDB.stringIndex("status", "status", undefined),
+      IndexedDB.stringIndex("lastSuccessfulSync", "lastSuccessfulSync", undefined)
+    ]
+  },
+  {
+    name: conflicts,
+    keyPath: "id",
+    indexes: [
+      IndexedDB.stringIndex("entityId", "entityId", undefined),
+      IndexedDB.stringIndex("status", "status", undefined),
+      IndexedDB.stringIndex("detectedAt", "detectedAt", undefined)
+    ]
+  },
+  {
+    name: settings,
+    keyPath: "key",
+    indexes: []
+  }
+];
+
 function applyMigrations(db, tx, oldVersion, _newVersion) {
   if (oldVersion < 1) {
     v1Stores.forEach(spec => IndexedDB.ensureObjectStore(db, tx, spec.name, spec.keyPath, spec.indexes));
+  }
+  if (oldVersion < 2) {
+    v2SyncStores.forEach(spec => IndexedDB.ensureObjectStore(db, tx, spec.name, spec.keyPath, spec.indexes));
     return;
   }
 }
 
 let dbName = "yatl";
 
-let currentVersion = 1;
+let currentVersion = 2;
 
 export {
   dbName,
   currentVersion,
   Stores,
   v1Stores,
+  v2SyncStores,
   applyMigrations,
 }
-/* IndexedDB Not a pure module */
+/* all Not a pure module */

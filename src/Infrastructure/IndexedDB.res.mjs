@@ -2,6 +2,24 @@
 
 import * as IndexedDBJs from "./IndexedDB.js";
 
+function stringIndex(name, keyPath, uniqueOpt) {
+  let unique = uniqueOpt !== undefined ? uniqueOpt : false;
+  return {
+    name: name,
+    keyPath: keyPath,
+    unique: unique
+  };
+}
+
+function compoundIndex(name, keyPaths, uniqueOpt) {
+  let unique = uniqueOpt !== undefined ? uniqueOpt : false;
+  return {
+    name: name,
+    keyPath: keyPaths.map(prim => prim),
+    unique: unique
+  };
+}
+
 function openDatabase(prim0, prim1, prim2) {
   return IndexedDBJs.openDatabase(prim0, prim1, prim2);
 }
@@ -22,8 +40,20 @@ function getByKey(prim0, prim1, prim2) {
   return IndexedDBJs.getByKey(prim0, prim1, prim2);
 }
 
+function getByIndex(prim0, prim1, prim2, prim3) {
+  return IndexedDBJs.getByIndex(prim0, prim1, prim2, prim3);
+}
+
+function addIfAbsent(prim0, prim1, prim2, prim3) {
+  return IndexedDBJs.addIfAbsent(prim0, prim1, prim2, prim3);
+}
+
 function commitBatch(prim0, prim1, prim2) {
   return IndexedDBJs.commitBatch(prim0, prim1, prim2);
+}
+
+function commitJournaledTransaction(prim0, prim1, prim2, prim3, prim4, prim5, prim6, prim7) {
+  return IndexedDBJs.commitJournaledTransaction(prim0, prim1, prim2, prim3, prim4, prim5, prim6, prim7);
 }
 
 function deleteDatabase(prim) {
@@ -33,6 +63,14 @@ function deleteDatabase(prim) {
 function putOp(store, value) {
   return {
     kind: "put",
+    store: store,
+    value: value
+  };
+}
+
+function addOp(store, value) {
+  return {
+    kind: "add",
     store: store,
     value: value
   };
@@ -54,14 +92,20 @@ function clearOp(store) {
 }
 
 export {
+  stringIndex,
+  compoundIndex,
   openDatabase,
   closeDatabase,
   ensureObjectStore,
   getAll,
   getByKey,
+  getByIndex,
+  addIfAbsent,
   commitBatch,
+  commitJournaledTransaction,
   deleteDatabase,
   putOp,
+  addOp,
   deleteOp,
   clearOp,
 }

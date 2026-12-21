@@ -25,8 +25,17 @@ let run = async () => {
   | Ok(store1) =>
     switch await Storage.getSchemaVersion(store1) {
     | Ok(Some(v)) =>
-      assertTrue("Schema version metadata recorded as 1", v == 1, `got ${Int.toString(v)}`)
-    | _ => assertTrue("Schema version metadata recorded as 1", false, "missing schemaVersion")
+      assertTrue(
+        `Schema version metadata recorded as ${Int.toString(Migrations.currentVersion)}`,
+        v == Migrations.currentVersion,
+        `got ${Int.toString(v)}`,
+      )
+    | _ =>
+      assertTrue(
+        `Schema version metadata recorded as ${Int.toString(Migrations.currentVersion)}`,
+        false,
+        "missing schemaVersion",
+      )
     }
 
     // 2. Create task + atomic activity event
