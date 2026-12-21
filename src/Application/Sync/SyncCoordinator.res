@@ -1,0 +1,365 @@
+// Phase 3 — Multi-Provider Sync Registry & Fault-Isolated Coordinator.
+//
+// Depends strictly on the transport-agnostic SyncProvider.adapter interface and SyncEngine.
+// Zero HTTP, WebDAV, or localhost logic lives here.
+//
+// Invariants:
+// - Each registered provider has independent ProviderSyncState and independent lock.
+// - A failing provider NEVER blocks other providers or wipes/mutates the local journal.
+// - Unacknowledged operations are pushed in immutable batches (never one-file-per-op).
+// - Manifest updates use conditional writes and retry cleanly on PreconditionFailed.
+
+open SyncTypes
+open SyncCausality
+open SyncProvider
+
+type providerSyncOutcome = {
+  providerId: string,
+  pulledBatches: int,
+  pushedBatches: int,
+  pushedOperations: int,
+  pulledReport: SyncEngine.batchReport,
+  state: providerSyncState,
+}
+
+type providerSyncFailure = {
+  providerId: string,
+  error: SyncEngine.providerSyncError,
+}
+
+type t = {
+  engine: SyncEngine.t,
+  providers: Map.t<string, adapter>,
+}
+
+let create = (engine: SyncEngine.t): t => {
+  engine,
+  providers: Map.make(),
+}
+
+let registerProvider = (coord: t, adapter: adapter): unit =>
+  Map.set(coord.providers, adapter.id, adapter)
+
+let unregisterProvider = (coord: t, ~providerId: string): unit =>
+  Map.delete(coord.providers, providerId)->ignore
+
+let listProviderIds = (coord: t): array<string> => {
+  let ids = []
+  coord.providers->Map.forEachWithKey((_, id) => Array.push(ids, id))
+  ids->Array.sort(String.compare)
+  ids
+}
+
+let emptyBatchReport = (): SyncEngine.batchReport => {
+  applied: 0,
+  autoMerged: 0,
+  duplicates: 0,
+  buffered: 0,
+  conflicts: [],
+  preservedUnknown: 0,
+  quarantined: [],
+}
+
+let mergeBatchReports = (a: SyncEngine.batchReport, b: SyncEngine.batchReport): SyncEngine.batchReport => {
+  applied: a.applied + b.applied,
+  autoMerged: a.autoMerged + b.autoMerged,
+  duplicates: a.duplicates + b.duplicates,
+  buffered: a.buffered + b.buffered,
+  conflicts: Array.concat(a.conflicts, b.conflicts),
+  preservedUnknown: a.preservedUnknown + b.preservedUnknown,
+  quarantined: Array.concat(a.quarantined, b.quarantined),
+}
+
+// Compute which remote batches could contain operations missing locally.
+let selectMissingBatches = (
+  ~remoteBatches: array<remoteBatchRef>,
+  ~localContiguous: versionVector,
+): array<remoteBatchRef> => {
+  let missing = remoteBatches->Array.filter(b => {
+    let localSeq = VersionVector.get(localContiguous, b.deviceId)
+    b.toSequence > localSeq
+  })
+  missing->Array.sort((a, b) => {
+    let dCmp = DeviceId.compare(a.deviceId, b.deviceId)
+    dCmp != Ordering.equal ? dCmp : Int.compare(a.fromSequence, b.fromSequence)
+  })
+  missing
+}
+
+// Group local operations not yet reflected in `remoteObserved` into immutable batches
+// of up to `maxBatchOps` operations per device.
+let buildPendingBatches = (
+  ~allLocalOps: array<journalOperation>,
+  ~remoteObserved: versionVector,
+  ~maxBatchOps: int,
+  ~now: Types.timestamp,
+): result<(array<(remoteBatchRef, opaqueBlob)>, int), string> => {
+  let safeMax = maxBatchOps < 1 ? 1 : maxBatchOps
+  let byDevice: Map.t<string, array<journalOperation>> = Map.make()
+
+  allLocalOps->Array.forEach(op => {
+    let remoteSeq = VersionVector.get(remoteObserved, op.deviceId)
+    if op.sequence > remoteSeq {
+      let key = DeviceId.toString(op.deviceId)
+      let bucket = switch Map.get(byDevice, key) {
+      | Some(arr) => arr
+      | None =>
+        let arr = []
+        Map.set(byDevice, key, arr)
+        arr
+      }
+      Array.push(bucket, op)
+    }
+  })
+
+  let out = []
+  let totalOps = ref(0)
+  let errRef = ref(None)
+
+  byDevice->Map.forEach(ops => {
+    if Option.isNone(errRef.contents) {
+      ops->Array.sort((a, b) => Int.compare(a.sequence, b.sequence))
+      let i = ref(0)
+      while i.contents < Array.length(ops) && Option.isNone(errRef.contents) {
+        let slice = ops->Array.slice(~start=i.contents, ~end=i.contents + safeMax)
+        let devId = (slice->Array.getUnsafe(0)).deviceId
+        switch encodeOperationBatch(~deviceId=devId, ~ops=slice, ~now) {
+        | Error(msg) => errRef := Some(msg)
+        | Ok(pair) =>
+          Array.push(out, pair)
+          totalOps := totalOps.contents + Array.length(slice)
+        }
+        i := i.contents + safeMax
+      }
+    }
+  })
+
+  switch errRef.contents {
+  | Some(e) => Error(e)
+  | None => Ok((out, totalOps.contents))
+  }
+}
+
+let mergeBatchRefs = (
+  existing: array<remoteBatchRef>,
+  added: array<remoteBatchRef>,
+): array<remoteBatchRef> => {
+  let seen = Set.make()
+  let out = []
+  existing->Array.forEach(b => {
+    if !Set.has(seen, b.batchId) {
+      Set.add(seen, b.batchId)
+      Array.push(out, b)
+    }
+  })
+  added->Array.forEach(b => {
+    if !Set.has(seen, b.batchId) {
+      Set.add(seen, b.batchId)
+      Array.push(out, b)
+    }
+  })
+  out->Array.sort((a, b) => {
+    let dCmp = DeviceId.compare(a.deviceId, b.deviceId)
+    dCmp != Ordering.equal ? dCmp : Int.compare(a.fromSequence, b.fromSequence)
+  })
+  out
+}
+
+let syncProvider = async (
+  coord: t,
+  ~providerId: string,
+  ~now: Types.timestamp,
+  ~maxBatchOps: int=50,
+  ~maxManifestRetries: int=3,
+): result<providerSyncOutcome, providerSyncFailure> => {
+  switch Map.get(coord.providers, providerId) {
+  | None =>
+    Error({
+      providerId,
+      error: SyncEngine.SyncFailed(`Provider "${providerId}" is not registered.`),
+    })
+  | Some(adapter) =>
+    let pulledBatches = ref(0)
+    let pushedBatches = ref(0)
+    let pushedOperations = ref(0)
+    let totalReport = ref(emptyBatchReport())
+    let uploadedRefs: Map.t<string, remoteBatchRef> = Map.make()
+
+    let syncResult = await SyncEngine.runProviderSync(
+      coord.engine,
+      ~providerId,
+      ~now,
+      ~syncFn=async _ps => {
+        let attempt = ref(0)
+        let finalResult = ref(None)
+
+        while Option.isNone(finalResult.contents) && attempt.contents <= maxManifestRetries {
+          attempt := attempt.contents + 1
+
+          // 1. Pull remote manifest
+          switch await adapter.pullManifest() {
+          | Error(err) => finalResult := Some(Error(providerErrorToMessage(err)))
+          | Ok(manifestEnvOpt) =>
+            let remoteManifest = manifestEnvOpt->Option.map(env => env.manifest)
+            let remoteEtag = manifestEnvOpt->Option.flatMap(env => env.etag)
+            let remoteObserved = switch remoteManifest {
+            | Some(m) => m.observedVector
+            | None => VersionVector.empty()
+            }
+            let remoteBatches = switch remoteManifest {
+            | Some(m) => m.batches
+            | None => []
+            }
+
+            // 2. Pull any remote immutable batches missing locally
+            let missingBatches = selectMissingBatches(
+              ~remoteBatches,
+              ~localContiguous=coord.engine.contiguousVector,
+            )
+            let pullErr = ref(None)
+            for i in 0 to Array.length(missingBatches) - 1 {
+              if Option.isNone(pullErr.contents) {
+                let batchRef = missingBatches->Array.getUnsafe(i)
+                switch await adapter.pullBatch(batchRef) {
+                | Error(err) => pullErr := Some(providerErrorToMessage(err))
+                | Ok(blob) =>
+                  switch decodeOperationBatchRaw(blob) {
+                  | Error(err) => pullErr := Some(providerErrorToMessage(err))
+                  | Ok(rawOps) =>
+                    let r = await SyncEngine.ingestRawJsonBatch(coord.engine, rawOps, ~now)
+                    totalReport := mergeBatchReports(totalReport.contents, r)
+                    pulledBatches := pulledBatches.contents + 1
+                  }
+                }
+              }
+            }
+
+            switch pullErr.contents {
+            | Some(msg) => finalResult := Some(Error(msg))
+            | None =>
+              // 3. Build & upload immutable batches for operations missing remotely
+              switch await SyncStorage.loadAllOperations(coord.engine.storage) {
+              | Error(se) => finalResult := Some(Error(Storage.storageErrorToString(se)))
+              | Ok(allLocalOps) =>
+                switch buildPendingBatches(
+                  ~allLocalOps,
+                  ~remoteObserved,
+                  ~maxBatchOps,
+                  ~now,
+                ) {
+                | Error(msg) => finalResult := Some(Error(msg))
+                | Ok((pendingBatches, opsCount)) =>
+                  let pushErr = ref(None)
+                  let newBatchRefs = []
+                  for i in 0 to Array.length(pendingBatches) - 1 {
+                    if Option.isNone(pushErr.contents) {
+                      let (batchRef, blob) = pendingBatches->Array.getUnsafe(i)
+                      if Option.isSome(Map.get(uploadedRefs, batchRef.batchId)) {
+                        Array.push(newBatchRefs, batchRef)
+                      } else {
+                        switch await adapter.pushBatch(batchRef, blob) {
+                        | Error(err) => pushErr := Some(providerErrorToMessage(err))
+                        | Ok(res) =>
+                          Map.set(uploadedRefs, res.batchRef.batchId, res.batchRef)
+                          Array.push(newBatchRefs, res.batchRef)
+                          if !res.alreadyExisted {
+                            pushedBatches := pushedBatches.contents + 1
+                          }
+                        }
+                      }
+                    }
+                  }
+
+                  switch pushErr.contents {
+                  | Some(msg) => finalResult := Some(Error(msg))
+                  | None =>
+                    if opsCount > pushedOperations.contents {
+                      pushedOperations := opsCount
+                    }
+                    let ackVector = VersionVector.merge(
+                      remoteObserved,
+                      coord.engine.contiguousVector,
+                    )
+                    // 4. Push updated manifest conditionally only if something changed or no manifest exists.
+                    let needsManifestPush =
+                      Option.isNone(remoteManifest) || Array.length(newBatchRefs) > 0
+
+                    if !needsManifestPush {
+                      finalResult := Some(Ok((ackVector, remoteEtag)))
+                    } else {
+                      let nextRevision = switch remoteManifest {
+                      | Some(m) => m.revision + 1
+                      | None => 1
+                      }
+                      let mergedManifest: manifest = {
+                        protocolVersion: currentProtocolVersion,
+                        schemaVersion: currentSyncSchemaVersion,
+                        revision: nextRevision,
+                        updatedAt: now,
+                        observedVector: ackVector,
+                        batches: mergeBatchRefs(remoteBatches, newBatchRefs),
+                        latestSnapshot: remoteManifest->Option.flatMap(m => m.latestSnapshot),
+                        encryptionKeyId: remoteManifest->Option.flatMap(m => m.encryptionKeyId),
+                      }
+                      let write: conditionalWrite<manifest> = {
+                        payload: mergedManifest,
+                        expectedRevision: remoteManifest->Option.map(m => m.revision),
+                        ifMatchEtag: remoteEtag,
+                      }
+                      switch await adapter.pushManifest(write) {
+                      | Ok(pushedEnv) =>
+                        finalResult := Some(Ok((ackVector, pushedEnv.etag)))
+                      | Error(PreconditionFailed(_)) if attempt.contents <= maxManifestRetries =>
+                        // Concurrent manifest edit: loop to re-pull, merge, and retry!
+                        ()
+                      | Error(err) =>
+                        finalResult := Some(Error(providerErrorToMessage(err)))
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+
+        switch finalResult.contents {
+        | Some(res) => res
+        | None =>
+          Error("Manifest update conflicted repeatedly and exceeded retry limit.")
+        }
+      },
+    )
+
+    switch syncResult {
+    | Error(err) => Error({providerId, error: err})
+    | Ok(state) =>
+      Ok({
+        providerId,
+        pulledBatches: pulledBatches.contents,
+        pushedBatches: pushedBatches.contents,
+        pushedOperations: pushedOperations.contents,
+        pulledReport: totalReport.contents,
+        state,
+      })
+    }
+  }
+}
+
+// Runs every registered provider independently with strict fault isolation.
+// One provider failing (auth, quota, network, version) never blocks other providers.
+let syncAllProviders = async (
+  coord: t,
+  ~now: Types.timestamp,
+  ~maxBatchOps: int=50,
+  ~maxManifestRetries: int=3,
+): array<result<providerSyncOutcome, providerSyncFailure>> => {
+  let ids = listProviderIds(coord)
+  let results = []
+  for i in 0 to Array.length(ids) - 1 {
+    let pid = ids->Array.getUnsafe(i)
+    let r = await syncProvider(coord, ~providerId=pid, ~now, ~maxBatchOps, ~maxManifestRetries)
+    Array.push(results, r)
+  }
+  results
+}
