@@ -11,14 +11,14 @@ let defaultKdfAlgorithm = {
   iterations: 210000
 };
 
-let webCryptoAvailable = (function () {
+let webCryptoAvailableRaw = (function () {
   return typeof globalThis !== 'undefined' &&
     !!globalThis.crypto &&
     !!globalThis.crypto.subtle &&
     typeof globalThis.crypto.getRandomValues === 'function';
 });
 
-let randomBytesBase64 = (function (byteLength) {
+let randomBytesBase64Raw = (function (byteLength) {
   if (typeof globalThis === 'undefined' || !globalThis.crypto || typeof globalThis.crypto.getRandomValues !== 'function') {
     throw new Error('Web Crypto getRandomValues is unavailable.');
   }
@@ -29,7 +29,7 @@ let randomBytesBase64 = (function (byteLength) {
   return btoa(bin);
 });
 
-let base64DecodedLength = (function (b64) {
+let base64DecodedLengthRaw = (function (b64) {
   if (typeof b64 !== 'string' || b64.length === 0) return -1;
   try {
     return atob(b64).length;
@@ -38,14 +38,14 @@ let base64DecodedLength = (function (b64) {
   }
 });
 
-let utf8ToBase64 = (function (input) {
+let utf8ToBase64Raw = (function (input) {
   const bytes = new TextEncoder().encode(input);
   let bin = '';
   for (let i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]);
   return btoa(bin);
 });
 
-let base64ToUtf8 = (function (b64) {
+let base64ToUtf8Raw = (function (b64) {
   const bin = atob(b64);
   const bytes = new Uint8Array(bin.length);
   for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
@@ -59,7 +59,7 @@ let extractJsError = (function (err) {
   return String(err);
 });
 
-let derivePbkdf2Sha256BitsBase64 = (async function (passphrase, saltBase64, iterations) {
+let derivePbkdf2Sha256BitsBase64Raw = (async function (passphrase, saltBase64, iterations) {
   function b64ToBytes(b64) {
     const bin = atob(b64);
     const out = new Uint8Array(bin.length);
@@ -93,7 +93,7 @@ let derivePbkdf2Sha256BitsBase64 = (async function (passphrase, saltBase64, iter
   return bytesToB64(new Uint8Array(bits));
 });
 
-let aesGcmEncryptUtf8 = (async function (keyBase64, nonceBase64, plaintext, aad) {
+let aesGcmEncryptUtf8Raw = (async function (keyBase64, nonceBase64, plaintext, aad) {
   function b64ToBytes(b64) {
     const bin = atob(b64);
     const out = new Uint8Array(bin.length);
@@ -127,7 +127,7 @@ let aesGcmEncryptUtf8 = (async function (keyBase64, nonceBase64, plaintext, aad)
   return bytesToB64(new Uint8Array(ciphertext));
 });
 
-let aesGcmDecryptUtf8 = (async function (keyBase64, nonceBase64, ciphertextBase64, aad) {
+let aesGcmDecryptUtf8Raw = (async function (keyBase64, nonceBase64, ciphertextBase64, aad) {
   function b64ToBytes(b64) {
     const bin = atob(b64);
     const out = new Uint8Array(bin.length);
@@ -156,6 +156,187 @@ let aesGcmDecryptUtf8 = (async function (keyBase64, nonceBase64, ciphertextBase6
   return new TextDecoder().decode(new Uint8Array(plaintext));
 });
 
+function defaultGetRandomBytes(byteLength) {
+  if (!webCryptoAvailableRaw()) {
+    return {
+      TAG: "Error",
+      _0: "WebCryptoUnavailable"
+    };
+  }
+  if (byteLength <= 0) {
+    return {
+      TAG: "Error",
+      _0: {
+        TAG: "EncryptionFailed",
+        _0: "Random byte length must be positive."
+      }
+    };
+  }
+  try {
+    return {
+      TAG: "Ok",
+      _0: randomBytesBase64Raw(byteLength)
+    };
+  } catch (raw_e) {
+    let e = Primitive_exceptions.internalToException(raw_e);
+    if (e.RE_EXN_ID === "JsExn") {
+      return {
+        TAG: "Error",
+        _0: {
+          TAG: "EncryptionFailed",
+          _0: extractJsError(e._1)
+        }
+      };
+    }
+    throw e;
+  }
+}
+
+async function defaultDeriveKey(passphrase, saltBase64, iterations) {
+  if (!webCryptoAvailableRaw()) {
+    return {
+      TAG: "Error",
+      _0: "WebCryptoUnavailable"
+    };
+  }
+  try {
+    let derived = await derivePbkdf2Sha256BitsBase64Raw(passphrase, saltBase64, iterations);
+    return {
+      TAG: "Ok",
+      _0: derived
+    };
+  } catch (raw_e) {
+    let e = Primitive_exceptions.internalToException(raw_e);
+    if (e.RE_EXN_ID === "JsExn") {
+      return {
+        TAG: "Error",
+        _0: {
+          TAG: "EncryptionFailed",
+          _0: extractJsError(e._1)
+        }
+      };
+    }
+    throw e;
+  }
+}
+
+async function defaultAesGcmEncrypt(keyBase64, nonceBase64, plaintext, aad) {
+  if (!webCryptoAvailableRaw()) {
+    return {
+      TAG: "Error",
+      _0: "WebCryptoUnavailable"
+    };
+  }
+  try {
+    let ciphertext = await aesGcmEncryptUtf8Raw(keyBase64, nonceBase64, plaintext, aad);
+    return {
+      TAG: "Ok",
+      _0: ciphertext
+    };
+  } catch (raw_e) {
+    let e = Primitive_exceptions.internalToException(raw_e);
+    if (e.RE_EXN_ID === "JsExn") {
+      return {
+        TAG: "Error",
+        _0: {
+          TAG: "EncryptionFailed",
+          _0: extractJsError(e._1)
+        }
+      };
+    }
+    throw e;
+  }
+}
+
+async function defaultAesGcmDecrypt(keyBase64, nonceBase64, ciphertextBase64, aad) {
+  if (!webCryptoAvailableRaw()) {
+    return {
+      TAG: "Error",
+      _0: "WebCryptoUnavailable"
+    };
+  }
+  try {
+    let plaintext = await aesGcmDecryptUtf8Raw(keyBase64, nonceBase64, ciphertextBase64, aad);
+    return {
+      TAG: "Ok",
+      _0: plaintext
+    };
+  } catch (raw_e) {
+    let e = Primitive_exceptions.internalToException(raw_e);
+    if (e.RE_EXN_ID === "JsExn") {
+      return {
+        TAG: "Error",
+        _0: {
+          TAG: "DecryptionFailed",
+          _0: extractJsError(e._1)
+        }
+      };
+    }
+    throw e;
+  }
+}
+
+function defaultUtf8ToBase64(input) {
+  try {
+    return {
+      TAG: "Ok",
+      _0: utf8ToBase64Raw(input)
+    };
+  } catch (raw_e) {
+    let e = Primitive_exceptions.internalToException(raw_e);
+    if (e.RE_EXN_ID === "JsExn") {
+      return {
+        TAG: "Error",
+        _0: {
+          TAG: "EncryptionFailed",
+          _0: extractJsError(e._1)
+        }
+      };
+    }
+    throw e;
+  }
+}
+
+function defaultBase64ToUtf8(b64) {
+  try {
+    return {
+      TAG: "Ok",
+      _0: base64ToUtf8Raw(b64)
+    };
+  } catch (raw_e) {
+    let e = Primitive_exceptions.internalToException(raw_e);
+    if (e.RE_EXN_ID === "JsExn") {
+      return {
+        TAG: "Error",
+        _0: {
+          TAG: "DecryptionFailed",
+          _0: extractJsError(e._1)
+        }
+      };
+    }
+    throw e;
+  }
+}
+
+function webCryptoRuntime_isAvailable() {
+  return webCryptoAvailableRaw();
+}
+
+let webCryptoRuntime = {
+  isAvailable: webCryptoRuntime_isAvailable,
+  getRandomBytes: defaultGetRandomBytes,
+  deriveKey: defaultDeriveKey,
+  aesGcmEncrypt: defaultAesGcmEncrypt,
+  aesGcmDecrypt: defaultAesGcmDecrypt,
+  base64DecodedLength: base64DecodedLengthRaw,
+  utf8ToBase64: defaultUtf8ToBase64,
+  base64ToUtf8: defaultBase64ToUtf8
+};
+
+let WebCryptoEngine = {
+  runtime: webCryptoRuntime
+};
+
 function cipherSuiteToString(cipher) {
   return "AES-256-GCM";
 }
@@ -177,8 +358,8 @@ function cipherSuiteFromString(raw) {
   }
 }
 
-function isValidKeyMaterial(keyBase64) {
-  return base64DecodedLength(keyBase64) === 32;
+function isValidKeyMaterial(runtime, keyBase64) {
+  return runtime.base64DecodedLength(keyBase64) === 32;
 }
 
 function kdfAlgorithmToJson(algorithm) {
@@ -215,26 +396,29 @@ function kdfAlgorithmToJson(algorithm) {
   }
 }
 
-function wrapAad(keyId, params) {
+function wrapAad(keyId, wrapAlgorithm, params) {
   return JSON.stringify([
     "takt-kek-wrap-v1",
     keyId,
+    "AES-256-GCM",
     kdfAlgorithmToJson(params.algorithm),
     params.saltBase64
   ]);
 }
 
-function recoveryAad(keyId, rotatedFromKeyId) {
+function recoveryAad(keyId, wrapAlgorithm, rotatedFromKeyId) {
   return JSON.stringify([
     "takt-recovery-wrap-v1",
     keyId,
+    "AES-256-GCM",
     rotatedFromKeyId !== undefined ? rotatedFromKeyId : null
   ]);
 }
 
-function envelopeAad(keyId, protocolVersion, schemaVersion, cipher, callerAad) {
+function envelopeAad(envelopeVersion, keyId, protocolVersion, schemaVersion, cipher, callerAad) {
   return JSON.stringify([
     "takt-envelope-v1",
+    envelopeVersion,
     keyId,
     protocolVersion,
     schemaVersion,
@@ -243,10 +427,88 @@ function envelopeAad(keyId, protocolVersion, schemaVersion, cipher, callerAad) {
   ]);
 }
 
+function validateEnvelopeAad(envelope, rawAad) {
+  let parsed;
+  try {
+    parsed = {
+      TAG: "Ok",
+      _0: JSON.parse(rawAad)
+    };
+  } catch (raw_exn) {
+    let exn = Primitive_exceptions.internalToException(raw_exn);
+    if (exn.RE_EXN_ID === "JsExn") {
+      parsed = {
+        TAG: "Error",
+        _0: {
+          TAG: "DecryptionFailed",
+          _0: "Invalid envelope AAD JSON."
+        }
+      };
+    } else {
+      throw exn;
+    }
+  }
+  if (parsed.TAG !== "Ok") {
+    return {
+      TAG: "Error",
+      _0: parsed._0
+    };
+  }
+  let items = Stdlib_JSON.Decode.array(parsed._0);
+  if (items === undefined) {
+    return {
+      TAG: "Error",
+      _0: {
+        TAG: "DecryptionFailed",
+        _0: "Envelope AAD must be a 7-element array."
+      }
+    };
+  }
+  if (items.length !== 7) {
+    return {
+      TAG: "Error",
+      _0: {
+        TAG: "DecryptionFailed",
+        _0: "Envelope AAD must be a 7-element array."
+      }
+    };
+  }
+  let match = Stdlib_JSON.Decode.string(items[0]);
+  let match$1 = Stdlib_JSON.Decode.float(items[1]);
+  let match$2 = Stdlib_JSON.Decode.string(items[2]);
+  let match$3 = Stdlib_JSON.Decode.float(items[3]);
+  let match$4 = Stdlib_JSON.Decode.float(items[4]);
+  let match$5 = Stdlib_JSON.Decode.string(items[5]);
+  if (match !== undefined && match$1 !== undefined && match$2 !== undefined && match$3 !== undefined && match$4 !== undefined && match$5 !== undefined) {
+    if (match === "takt-envelope-v1" && (match$1 | 0) === envelope.envelopeVersion && match$2 === envelope.keyId && (match$3 | 0) === envelope.protocolVersion && (match$4 | 0) === envelope.schemaVersion && match$5 === "AES-256-GCM") {
+      return {
+        TAG: "Ok",
+        _0: undefined
+      };
+    } else {
+      return {
+        TAG: "Error",
+        _0: {
+          TAG: "DecryptionFailed",
+          _0: "Envelope header does not match authenticated AAD."
+        }
+      };
+    }
+  } else {
+    return {
+      TAG: "Error",
+      _0: {
+        TAG: "DecryptionFailed",
+        _0: "Malformed envelope AAD header."
+      }
+    };
+  }
+}
+
 function cryptoErrorToString(err) {
   if (typeof err !== "object") {
     if (err === "WebCryptoUnavailable") {
-      return "Web Crypto API is unavailable in this environment.";
+      return "Crypto runtime is unavailable in this environment.";
     } else {
       return "Invalid passphrase or key material.";
     }
@@ -263,8 +525,9 @@ function cryptoErrorToString(err) {
   }
 }
 
-async function deriveKek(passphrase, params) {
-  if (!webCryptoAvailable()) {
+async function deriveKek(passphrase, params, runtimeOpt) {
+  let runtime = runtimeOpt !== undefined ? runtimeOpt : webCryptoRuntime;
+  if (!runtime.isAvailable()) {
     return {
       TAG: "Error",
       _0: "WebCryptoUnavailable"
@@ -276,7 +539,7 @@ async function deriveKek(passphrase, params) {
       _0: "InvalidPassphraseOrKey"
     };
   }
-  if (base64DecodedLength(params.saltBase64) < 8) {
+  if (runtime.base64DecodedLength(params.saltBase64) < 8) {
     return {
       TAG: "Error",
       _0: {
@@ -305,66 +568,65 @@ async function deriveKek(passphrase, params) {
       }
     };
   }
-  try {
-    let derived = await derivePbkdf2Sha256BitsBase64(passphrase, params.saltBase64, iterations);
-    if (base64DecodedLength(derived) !== 32) {
-      return {
-        TAG: "Error",
-        _0: {
-          TAG: "EncryptionFailed",
-          _0: "Derived KEK has invalid length."
-        }
-      };
-    } else {
-      return {
-        TAG: "Ok",
-        _0: derived
-      };
-    }
-  } catch (raw_e) {
-    let e = Primitive_exceptions.internalToException(raw_e);
-    if (e.RE_EXN_ID === "JsExn") {
-      return {
-        TAG: "Error",
-        _0: {
-          TAG: "EncryptionFailed",
-          _0: extractJsError(e._1)
-        }
-      };
-    }
-    throw e;
+  let e = await runtime.deriveKey(passphrase, params.saltBase64, iterations);
+  if (e.TAG !== "Ok") {
+    return {
+      TAG: "Error",
+      _0: e._0
+    };
+  }
+  let derived = e._0;
+  if (isValidKeyMaterial(runtime, derived)) {
+    return {
+      TAG: "Ok",
+      _0: derived
+    };
+  } else {
+    return {
+      TAG: "Error",
+      _0: {
+        TAG: "EncryptionFailed",
+        _0: "Derived KEK has invalid length."
+      }
+    };
   }
 }
 
-async function generateDek() {
-  if (!webCryptoAvailable()) {
+async function generateDek(runtimeOpt) {
+  let runtime = runtimeOpt !== undefined ? runtimeOpt : webCryptoRuntime;
+  if (!runtime.isAvailable()) {
     return {
       TAG: "Error",
       _0: "WebCryptoUnavailable"
     };
   }
-  try {
+  let e = runtime.getRandomBytes(32);
+  if (e.TAG !== "Ok") {
+    return {
+      TAG: "Error",
+      _0: e._0
+    };
+  }
+  let bytes = e._0;
+  if (isValidKeyMaterial(runtime, bytes)) {
     return {
       TAG: "Ok",
-      _0: randomBytesBase64(32)
+      _0: bytes
     };
-  } catch (raw_e) {
-    let e = Primitive_exceptions.internalToException(raw_e);
-    if (e.RE_EXN_ID === "JsExn") {
-      return {
-        TAG: "Error",
-        _0: {
-          TAG: "EncryptionFailed",
-          _0: extractJsError(e._1)
-        }
-      };
-    }
-    throw e;
+  } else {
+    return {
+      TAG: "Error",
+      _0: {
+        TAG: "EncryptionFailed",
+        _0: "Generated DEK has invalid length."
+      }
+    };
   }
 }
 
-async function wrapDek(kek, dek, keyId, params) {
-  if (!webCryptoAvailable()) {
+async function wrapDek(kek, dek, keyId, params, runtimeOpt) {
+  let runtime = runtimeOpt !== undefined ? runtimeOpt : webCryptoRuntime;
+  if (!runtime.isAvailable()) {
     return {
       TAG: "Error",
       _0: "WebCryptoUnavailable"
@@ -379,7 +641,7 @@ async function wrapDek(kek, dek, keyId, params) {
       }
     };
   }
-  if (base64DecodedLength(kek) !== 32 || base64DecodedLength(dek) !== 32) {
+  if (!isValidKeyMaterial(runtime, kek) || !isValidKeyMaterial(runtime, dek)) {
     return {
       TAG: "Error",
       _0: {
@@ -388,10 +650,26 @@ async function wrapDek(kek, dek, keyId, params) {
       }
     };
   }
-  try {
-    let nonce = randomBytesBase64(12);
-    let aad = wrapAad(keyId, params);
-    let wrappedDek = await aesGcmEncryptUtf8(kek, nonce, dek, aad);
+  let e = runtime.getRandomBytes(12);
+  if (e.TAG !== "Ok") {
+    return {
+      TAG: "Error",
+      _0: e._0
+    };
+  }
+  let nonce = e._0;
+  if (runtime.base64DecodedLength(nonce) !== 12) {
+    return {
+      TAG: "Error",
+      _0: {
+        TAG: "EncryptionFailed",
+        _0: "Generated nonce has invalid length."
+      }
+    };
+  }
+  let aad = wrapAad(keyId, "AES_256_GCM", params);
+  let e$1 = await runtime.aesGcmEncrypt(kek, nonce, dek, aad);
+  if (e$1.TAG === "Ok") {
     return {
       TAG: "Ok",
       _0: {
@@ -399,71 +677,70 @@ async function wrapDek(kek, dek, keyId, params) {
         wrapAlgorithm: "AES_256_GCM",
         kdfParams: params,
         nonceBase64: nonce,
-        wrappedDekBase64: wrappedDek
+        wrappedDekBase64: e$1._0
       }
     };
-  } catch (raw_e) {
-    let e = Primitive_exceptions.internalToException(raw_e);
-    if (e.RE_EXN_ID === "JsExn") {
-      return {
-        TAG: "Error",
-        _0: {
-          TAG: "EncryptionFailed",
-          _0: extractJsError(e._1)
-        }
-      };
-    }
-    throw e;
+  } else {
+    return {
+      TAG: "Error",
+      _0: e$1._0
+    };
   }
 }
 
-async function unwrapDek(kek, wrapped) {
-  if (!webCryptoAvailable()) {
+async function unwrapDek(kek, wrapped, runtimeOpt) {
+  let runtime = runtimeOpt !== undefined ? runtimeOpt : webCryptoRuntime;
+  if (!runtime.isAvailable()) {
     return {
       TAG: "Error",
       _0: "WebCryptoUnavailable"
     };
   }
-  if (base64DecodedLength(kek) !== 32) {
+  if (!isValidKeyMaterial(runtime, kek)) {
     return {
       TAG: "Error",
       _0: "InvalidPassphraseOrKey"
     };
   }
-  if (base64DecodedLength(wrapped.nonceBase64) !== 12) {
+  if (runtime.base64DecodedLength(wrapped.nonceBase64) !== 12) {
     return {
       TAG: "Error",
       _0: "InvalidPassphraseOrKey"
     };
   }
-  try {
-    let aad = wrapAad(wrapped.keyId, wrapped.kdfParams);
-    let dek = await aesGcmDecryptUtf8(kek, wrapped.nonceBase64, wrapped.wrappedDekBase64, aad);
-    if (base64DecodedLength(dek) !== 32) {
+  let aad = wrapAad(wrapped.keyId, wrapped.wrapAlgorithm, wrapped.kdfParams);
+  let dek = await runtime.aesGcmDecrypt(kek, wrapped.nonceBase64, wrapped.wrappedDekBase64, aad);
+  if (dek.TAG === "Ok") {
+    let dek$1 = dek._0;
+    if (isValidKeyMaterial(runtime, dek$1)) {
       return {
-        TAG: "Error",
-        _0: "InvalidPassphraseOrKey"
+        TAG: "Ok",
+        _0: dek$1
       };
     } else {
       return {
-        TAG: "Ok",
-        _0: dek
-      };
-    }
-  } catch (raw_exn) {
-    let exn = Primitive_exceptions.internalToException(raw_exn);
-    if (exn.RE_EXN_ID === "JsExn") {
-      return {
         TAG: "Error",
         _0: "InvalidPassphraseOrKey"
       };
     }
-    throw exn;
+  }
+  let tmp = dek._0;
+  if (typeof tmp !== "object" && tmp === "WebCryptoUnavailable") {
+    return {
+      TAG: "Error",
+      _0: "WebCryptoUnavailable"
+    };
+  } else {
+    return {
+      TAG: "Error",
+      _0: "InvalidPassphraseOrKey"
+    };
   }
 }
 
-async function encryptWithVersions(dek, keyId, plaintext, aad, protocolVersion, schemaVersion) {
-  if (!webCryptoAvailable()) {
+async function encryptWithVersions(dek, keyId, plaintext, aad, protocolVersion, schemaVersion, runtimeOpt) {
+  let runtime = runtimeOpt !== undefined ? runtimeOpt : webCryptoRuntime;
+  if (!runtime.isAvailable()) {
     return {
       TAG: "Error",
       _0: "WebCryptoUnavailable"
@@ -478,7 +755,7 @@ async function encryptWithVersions(dek, keyId, plaintext, aad, protocolVersion, 
       }
     };
   }
-  if (base64DecodedLength(dek) !== 32) {
+  if (!isValidKeyMaterial(runtime, dek)) {
     return {
       TAG: "Error",
       _0: {
@@ -487,11 +764,33 @@ async function encryptWithVersions(dek, keyId, plaintext, aad, protocolVersion, 
       }
     };
   }
-  try {
-    let nonce = randomBytesBase64(12);
-    let aadBase64 = aad !== undefined ? utf8ToBase64(aad) : undefined;
-    let effectiveAad = envelopeAad(keyId, protocolVersion, schemaVersion, "AES_256_GCM", aad);
-    let ciphertext = await aesGcmEncryptUtf8(dek, nonce, plaintext, effectiveAad);
+  let e = runtime.getRandomBytes(12);
+  if (e.TAG !== "Ok") {
+    return {
+      TAG: "Error",
+      _0: e._0
+    };
+  }
+  let nonce = e._0;
+  if (runtime.base64DecodedLength(nonce) !== 12) {
+    return {
+      TAG: "Error",
+      _0: {
+        TAG: "EncryptionFailed",
+        _0: "Generated nonce has invalid length."
+      }
+    };
+  }
+  let effectiveAad = envelopeAad(1, keyId, protocolVersion, schemaVersion, "AES_256_GCM", aad);
+  let e$1 = runtime.utf8ToBase64(effectiveAad);
+  if (e$1.TAG !== "Ok") {
+    return {
+      TAG: "Error",
+      _0: e$1._0
+    };
+  }
+  let e$2 = await runtime.aesGcmEncrypt(dek, nonce, plaintext, effectiveAad);
+  if (e$2.TAG === "Ok") {
     return {
       TAG: "Ok",
       _0: {
@@ -501,31 +800,26 @@ async function encryptWithVersions(dek, keyId, plaintext, aad, protocolVersion, 
         keyId: keyId,
         cipher: "AES_256_GCM",
         nonceBase64: nonce,
-        aadBase64: aadBase64,
-        ciphertextBase64: ciphertext
+        aadBase64: e$1._0,
+        ciphertextBase64: e$2._0
       }
     };
-  } catch (raw_e) {
-    let e = Primitive_exceptions.internalToException(raw_e);
-    if (e.RE_EXN_ID === "JsExn") {
-      return {
-        TAG: "Error",
-        _0: {
-          TAG: "EncryptionFailed",
-          _0: extractJsError(e._1)
-        }
-      };
-    }
-    throw e;
+  } else {
+    return {
+      TAG: "Error",
+      _0: e$2._0
+    };
   }
 }
 
-async function encrypt(dek, keyId, plaintext, aad) {
-  return await encryptWithVersions(dek, keyId, plaintext, aad, SyncTypes.currentProtocolVersion, SyncTypes.currentSyncSchemaVersion);
+async function encrypt(dek, keyId, plaintext, aad, runtimeOpt) {
+  let runtime = runtimeOpt !== undefined ? runtimeOpt : webCryptoRuntime;
+  return await encryptWithVersions(dek, keyId, plaintext, aad, SyncTypes.currentProtocolVersion, SyncTypes.currentSyncSchemaVersion, runtime);
 }
 
-async function decrypt(dek, envelope) {
-  if (!webCryptoAvailable()) {
+async function decrypt(dek, envelope, runtimeOpt) {
+  let runtime = runtimeOpt !== undefined ? runtimeOpt : webCryptoRuntime;
+  if (!runtime.isAvailable()) {
     return {
       TAG: "Error",
       _0: "WebCryptoUnavailable"
@@ -540,7 +834,7 @@ async function decrypt(dek, envelope) {
       }
     };
   }
-  if (base64DecodedLength(dek) !== 32) {
+  if (!isValidKeyMaterial(runtime, dek)) {
     return {
       TAG: "Error",
       _0: {
@@ -549,7 +843,7 @@ async function decrypt(dek, envelope) {
       }
     };
   }
-  if (base64DecodedLength(envelope.nonceBase64) !== 12) {
+  if (runtime.base64DecodedLength(envelope.nonceBase64) !== 12) {
     return {
       TAG: "Error",
       _0: {
@@ -559,74 +853,62 @@ async function decrypt(dek, envelope) {
     };
   }
   let encoded = envelope.aadBase64;
-  let callerAad;
-  if (encoded !== undefined) {
-    try {
-      callerAad = {
-        TAG: "Ok",
-        _0: base64ToUtf8(encoded)
-      };
-    } catch (raw_exn) {
-      let exn = Primitive_exceptions.internalToException(raw_exn);
-      if (exn.RE_EXN_ID === "JsExn") {
-        callerAad = {
-          TAG: "Error",
-          _0: {
-            TAG: "DecryptionFailed",
-            _0: "Invalid envelope AAD encoding."
-          }
-        };
-      } else {
-        throw exn;
-      }
-    }
-  } else {
-    callerAad = {
-      TAG: "Ok",
-      _0: undefined
-    };
-  }
-  if (callerAad.TAG !== "Ok") {
+  if (encoded === undefined) {
     return {
       TAG: "Error",
-      _0: callerAad._0
+      _0: {
+        TAG: "DecryptionFailed",
+        _0: "Missing authenticated envelope AAD."
+      }
     };
   }
-  try {
-    let effectiveAad = envelopeAad(envelope.keyId, envelope.protocolVersion, envelope.schemaVersion, envelope.cipher, callerAad._0);
-    let plaintext = await aesGcmDecryptUtf8(dek, envelope.nonceBase64, envelope.ciphertextBase64, effectiveAad);
+  let rawAad = runtime.base64ToUtf8(encoded);
+  if (rawAad.TAG !== "Ok") {
+    return {
+      TAG: "Error",
+      _0: {
+        TAG: "DecryptionFailed",
+        _0: "Invalid envelope AAD encoding."
+      }
+    };
+  }
+  let rawAad$1 = rawAad._0;
+  let e = validateEnvelopeAad(envelope, rawAad$1);
+  if (e.TAG !== "Ok") {
+    return {
+      TAG: "Error",
+      _0: e._0
+    };
+  }
+  let plaintext = await runtime.aesGcmDecrypt(dek, envelope.nonceBase64, envelope.ciphertextBase64, rawAad$1);
+  if (plaintext.TAG === "Ok") {
     return {
       TAG: "Ok",
-      _0: plaintext
+      _0: plaintext._0
     };
-  } catch (raw_exn$1) {
-    let exn$1 = Primitive_exceptions.internalToException(raw_exn$1);
-    if (exn$1.RE_EXN_ID === "JsExn") {
-      return {
-        TAG: "Error",
-        _0: {
-          TAG: "DecryptionFailed",
-          _0: "Wrong key, tampered ciphertext, or mismatched authenticated context."
-        }
-      };
-    }
-    throw exn$1;
+  }
+  let tmp = plaintext._0;
+  if (typeof tmp !== "object" && tmp === "WebCryptoUnavailable") {
+    return {
+      TAG: "Error",
+      _0: "WebCryptoUnavailable"
+    };
+  } else {
+    return {
+      TAG: "Error",
+      _0: {
+        TAG: "DecryptionFailed",
+        _0: "Wrong key, tampered ciphertext, or mismatched authenticated context."
+      }
+    };
   }
 }
 
-let WebCryptoEngine = {
-  deriveKek: deriveKek,
-  generateDek: generateDek,
-  wrapDek: wrapDek,
-  unwrapDek: unwrapDek,
-  encrypt: encrypt,
-  decrypt: decrypt
-};
-
-async function unlockWithPassphrase(wrapped, passphrase) {
-  let e = await deriveKek(passphrase, wrapped.kdfParams);
+async function unlockWithPassphrase(wrapped, passphrase, runtimeOpt) {
+  let runtime = runtimeOpt !== undefined ? runtimeOpt : webCryptoRuntime;
+  let e = await deriveKek(passphrase, wrapped.kdfParams, runtime);
   if (e.TAG === "Ok") {
-    return await unwrapDek(e._0, wrapped);
+    return await unwrapDek(e._0, wrapped, runtime);
   } else {
     return {
       TAG: "Error",
@@ -635,15 +917,16 @@ async function unlockWithPassphrase(wrapped, passphrase) {
   }
 }
 
-async function rewrapDekWithPassphrase(dek, passphrase, keyId, kdfAlgorithmOpt) {
+async function rewrapDekWithPassphrase(dek, passphrase, keyId, kdfAlgorithmOpt, runtimeOpt) {
   let kdfAlgorithm = kdfAlgorithmOpt !== undefined ? kdfAlgorithmOpt : defaultKdfAlgorithm;
-  if (!webCryptoAvailable()) {
+  let runtime = runtimeOpt !== undefined ? runtimeOpt : webCryptoRuntime;
+  if (!runtime.isAvailable()) {
     return {
       TAG: "Error",
       _0: "WebCryptoUnavailable"
     };
   }
-  if (base64DecodedLength(dek) !== 32) {
+  if (!isValidKeyMaterial(runtime, dek)) {
     return {
       TAG: "Error",
       _0: {
@@ -652,39 +935,42 @@ async function rewrapDekWithPassphrase(dek, passphrase, keyId, kdfAlgorithmOpt) 
       }
     };
   }
-  try {
-    let params_saltBase64 = randomBytesBase64(16);
-    let params = {
-      algorithm: kdfAlgorithm,
-      saltBase64: params_saltBase64
+  let e = runtime.getRandomBytes(16);
+  if (e.TAG !== "Ok") {
+    return {
+      TAG: "Error",
+      _0: e._0
     };
-    let e = await deriveKek(passphrase, params);
-    if (e.TAG === "Ok") {
-      return await wrapDek(e._0, dek, keyId, params);
-    } else {
-      return {
-        TAG: "Error",
-        _0: e._0
-      };
-    }
-  } catch (raw_e) {
-    let e$1 = Primitive_exceptions.internalToException(raw_e);
-    if (e$1.RE_EXN_ID === "JsExn") {
-      return {
-        TAG: "Error",
-        _0: {
-          TAG: "EncryptionFailed",
-          _0: extractJsError(e$1._1)
-        }
-      };
-    }
-    throw e$1;
+  }
+  let saltBase64 = e._0;
+  if (runtime.base64DecodedLength(saltBase64) !== 16) {
+    return {
+      TAG: "Error",
+      _0: {
+        TAG: "EncryptionFailed",
+        _0: "Generated KDF salt has invalid length."
+      }
+    };
+  }
+  let params = {
+    algorithm: kdfAlgorithm,
+    saltBase64: saltBase64
+  };
+  let e$1 = await deriveKek(passphrase, params, runtime);
+  if (e$1.TAG === "Ok") {
+    return await wrapDek(e$1._0, dek, keyId, params, runtime);
+  } else {
+    return {
+      TAG: "Error",
+      _0: e$1._0
+    };
   }
 }
 
-async function createWrappedKey(passphrase, keyId, kdfAlgorithmOpt) {
+async function createWrappedKey(passphrase, keyId, kdfAlgorithmOpt, runtimeOpt) {
   let kdfAlgorithm = kdfAlgorithmOpt !== undefined ? kdfAlgorithmOpt : defaultKdfAlgorithm;
-  let e = await generateDek();
+  let runtime = runtimeOpt !== undefined ? runtimeOpt : webCryptoRuntime;
+  let e = await generateDek(runtime);
   if (e.TAG !== "Ok") {
     return {
       TAG: "Error",
@@ -692,7 +978,7 @@ async function createWrappedKey(passphrase, keyId, kdfAlgorithmOpt) {
     };
   }
   let dek = e._0;
-  let e$1 = await rewrapDekWithPassphrase(dek, passphrase, keyId, kdfAlgorithm);
+  let e$1 = await rewrapDekWithPassphrase(dek, passphrase, keyId, kdfAlgorithm, runtime);
   if (e$1.TAG === "Ok") {
     return {
       TAG: "Ok",
@@ -709,11 +995,12 @@ async function createWrappedKey(passphrase, keyId, kdfAlgorithmOpt) {
   }
 }
 
-async function changePassphrase(wrapped, oldPassphrase, newPassphrase, newKeyId, kdfAlgorithmOpt) {
+async function changePassphrase(wrapped, oldPassphrase, newPassphrase, newKeyId, kdfAlgorithmOpt, runtimeOpt) {
   let kdfAlgorithm = kdfAlgorithmOpt !== undefined ? kdfAlgorithmOpt : defaultKdfAlgorithm;
-  let e = await unlockWithPassphrase(wrapped, oldPassphrase);
+  let runtime = runtimeOpt !== undefined ? runtimeOpt : webCryptoRuntime;
+  let e = await unlockWithPassphrase(wrapped, oldPassphrase, runtime);
   if (e.TAG === "Ok") {
-    return await rewrapDekWithPassphrase(e._0, newPassphrase, newKeyId, kdfAlgorithm);
+    return await rewrapDekWithPassphrase(e._0, newPassphrase, newKeyId, kdfAlgorithm, runtime);
   } else {
     return {
       TAG: "Error",
@@ -722,9 +1009,10 @@ async function changePassphrase(wrapped, oldPassphrase, newPassphrase, newKeyId,
   }
 }
 
-async function generateRecoveryKey(dek, keyId, createdAt, rotatedFromKeyIdOpt) {
+async function generateRecoveryKey(dek, keyId, createdAt, rotatedFromKeyIdOpt, runtimeOpt) {
   let rotatedFromKeyId = rotatedFromKeyIdOpt !== undefined ? Primitive_option.valFromOption(rotatedFromKeyIdOpt) : undefined;
-  if (!webCryptoAvailable()) {
+  let runtime = runtimeOpt !== undefined ? runtimeOpt : webCryptoRuntime;
+  if (!runtime.isAvailable()) {
     return {
       TAG: "Error",
       _0: "WebCryptoUnavailable"
@@ -739,7 +1027,7 @@ async function generateRecoveryKey(dek, keyId, createdAt, rotatedFromKeyIdOpt) {
       }
     };
   }
-  if (base64DecodedLength(dek) !== 32) {
+  if (!isValidKeyMaterial(runtime, dek)) {
     return {
       TAG: "Error",
       _0: {
@@ -748,74 +1036,77 @@ async function generateRecoveryKey(dek, keyId, createdAt, rotatedFromKeyIdOpt) {
       }
     };
   }
-  try {
-    let secret = randomBytesBase64(32);
-    let nonce = randomBytesBase64(12);
-    let aad = recoveryAad(keyId, rotatedFromKeyId);
-    let wrappedDek = await aesGcmEncryptUtf8(secret, nonce, dek, aad);
-    let descriptor = {
+  let e = runtime.getRandomBytes(32);
+  if (e.TAG !== "Ok") {
+    return {
+      TAG: "Error",
+      _0: e._0
+    };
+  }
+  let secret = e._0;
+  if (!isValidKeyMaterial(runtime, secret)) {
+    return {
+      TAG: "Error",
+      _0: {
+        TAG: "EncryptionFailed",
+        _0: "Generated recovery secret has invalid length."
+      }
+    };
+  }
+  let e$1 = runtime.getRandomBytes(12);
+  if (e$1.TAG !== "Ok") {
+    return {
+      TAG: "Error",
+      _0: e$1._0
+    };
+  }
+  let nonce = e$1._0;
+  if (runtime.base64DecodedLength(nonce) !== 12) {
+    return {
+      TAG: "Error",
+      _0: {
+        TAG: "EncryptionFailed",
+        _0: "Generated nonce has invalid length."
+      }
+    };
+  }
+  let aad = recoveryAad(keyId, "AES_256_GCM", rotatedFromKeyId);
+  let e$2 = await runtime.aesGcmEncrypt(secret, nonce, dek, aad);
+  if (e$2.TAG !== "Ok") {
+    return {
+      TAG: "Error",
+      _0: e$2._0
+    };
+  }
+  let descriptor_wrappedDekBase64 = e$2._0;
+  let descriptor = {
+    keyId: keyId,
+    createdAt: createdAt,
+    rotatedFromKeyId: rotatedFromKeyId,
+    wrapAlgorithm: "AES_256_GCM",
+    wrappedDekBase64: descriptor_wrappedDekBase64,
+    nonceBase64: nonce
+  };
+  return {
+    TAG: "Ok",
+    _0: {
       keyId: keyId,
       createdAt: createdAt,
       rotatedFromKeyId: rotatedFromKeyId,
-      wrappedDekBase64: wrappedDek,
-      nonceBase64: nonce
-    };
-    return {
-      TAG: "Ok",
-      _0: {
-        keyId: keyId,
-        createdAt: createdAt,
-        rotatedFromKeyId: rotatedFromKeyId,
-        secretBase64: secret,
-        descriptor: descriptor
-      }
-    };
-  } catch (raw_e) {
-    let e = Primitive_exceptions.internalToException(raw_e);
-    if (e.RE_EXN_ID === "JsExn") {
-      return {
-        TAG: "Error",
-        _0: {
-          TAG: "EncryptionFailed",
-          _0: extractJsError(e._1)
-        }
-      };
+      secretBase64: secret,
+      descriptor: descriptor
     }
-    throw e;
-  }
+  };
 }
 
 function exportRecoveryKey(recoveryKey) {
   return recoveryKey.secretBase64;
 }
 
-async function rotateRecoveryKey(dek, previous, newKeyId, createdAt) {
-  return await generateRecoveryKey(dek, newKeyId, createdAt, Primitive_option.some(previous.keyId));
-}
-
-async function restoreDekWithRecoveryKey(secretBase64, descriptor) {
-  if (!webCryptoAvailable()) {
-    return {
-      TAG: "Error",
-      _0: "WebCryptoUnavailable"
-    };
-  }
-  if (base64DecodedLength(secretBase64) !== 32) {
-    return {
-      TAG: "Error",
-      _0: "InvalidPassphraseOrKey"
-    };
-  }
-  if (base64DecodedLength(descriptor.nonceBase64) !== 12) {
-    return {
-      TAG: "Error",
-      _0: "InvalidPassphraseOrKey"
-    };
-  }
-  try {
-    let aad = recoveryAad(descriptor.keyId, descriptor.rotatedFromKeyId);
-    let dek = await aesGcmDecryptUtf8(secretBase64, descriptor.nonceBase64, descriptor.wrappedDekBase64, aad);
-    if (base64DecodedLength(dek) !== 32) {
+function importRecoveryKey(secretBase64, descriptor, runtimeOpt) {
+  let runtime = runtimeOpt !== undefined ? runtimeOpt : webCryptoRuntime;
+  if (runtime.isAvailable()) {
+    if (!isValidKeyMaterial(runtime, secretBase64) || runtime.base64DecodedLength(descriptor.nonceBase64) !== 12 || descriptor.keyId.trim() === "") {
       return {
         TAG: "Error",
         _0: "InvalidPassphraseOrKey"
@@ -823,19 +1114,75 @@ async function restoreDekWithRecoveryKey(secretBase64, descriptor) {
     } else {
       return {
         TAG: "Ok",
-        _0: dek
+        _0: {
+          keyId: descriptor.keyId,
+          createdAt: descriptor.createdAt,
+          rotatedFromKeyId: descriptor.rotatedFromKeyId,
+          secretBase64: secretBase64,
+          descriptor: descriptor
+        }
       };
     }
-  } catch (raw_exn) {
-    let exn = Primitive_exceptions.internalToException(raw_exn);
-    if (exn.RE_EXN_ID === "JsExn") {
+  } else {
+    return {
+      TAG: "Error",
+      _0: "WebCryptoUnavailable"
+    };
+  }
+}
+
+async function rotateRecoveryKey(dek, previous, newKeyId, createdAt, runtimeOpt) {
+  let runtime = runtimeOpt !== undefined ? runtimeOpt : webCryptoRuntime;
+  return await generateRecoveryKey(dek, newKeyId, createdAt, Primitive_option.some(previous.keyId), runtime);
+}
+
+async function restoreDekWithRecoveryKey(secretBase64, descriptor, runtimeOpt) {
+  let runtime = runtimeOpt !== undefined ? runtimeOpt : webCryptoRuntime;
+  if (!runtime.isAvailable()) {
+    return {
+      TAG: "Error",
+      _0: "WebCryptoUnavailable"
+    };
+  }
+  if (!isValidKeyMaterial(runtime, secretBase64) || runtime.base64DecodedLength(descriptor.nonceBase64) !== 12 || descriptor.keyId.trim() === "") {
+    return {
+      TAG: "Error",
+      _0: "InvalidPassphraseOrKey"
+    };
+  }
+  let aad = recoveryAad(descriptor.keyId, descriptor.wrapAlgorithm, descriptor.rotatedFromKeyId);
+  let dek = await runtime.aesGcmDecrypt(secretBase64, descriptor.nonceBase64, descriptor.wrappedDekBase64, aad);
+  if (dek.TAG === "Ok") {
+    let dek$1 = dek._0;
+    if (isValidKeyMaterial(runtime, dek$1)) {
+      return {
+        TAG: "Ok",
+        _0: dek$1
+      };
+    } else {
       return {
         TAG: "Error",
         _0: "InvalidPassphraseOrKey"
       };
     }
-    throw exn;
   }
+  let tmp = dek._0;
+  if (typeof tmp !== "object" && tmp === "WebCryptoUnavailable") {
+    return {
+      TAG: "Error",
+      _0: "WebCryptoUnavailable"
+    };
+  } else {
+    return {
+      TAG: "Error",
+      _0: "InvalidPassphraseOrKey"
+    };
+  }
+}
+
+async function restoreDekFromRecoveryKey(recoveryKey, runtimeOpt) {
+  let runtime = runtimeOpt !== undefined ? runtimeOpt : webCryptoRuntime;
+  return await restoreDekWithRecoveryKey(recoveryKey.secretBase64, recoveryKey.descriptor, runtime);
 }
 
 function encodeEnvelope(envelope) {
@@ -1041,6 +1388,8 @@ let saltByteLength = 16;
 
 let defaultPbkdf2Iterations = 210000;
 
+let defaultRuntime = webCryptoRuntime;
+
 export {
   envelopeVersion,
   dekByteLength,
@@ -1048,15 +1397,24 @@ export {
   saltByteLength,
   defaultPbkdf2Iterations,
   defaultKdfAlgorithm,
-  webCryptoAvailable,
-  randomBytesBase64,
-  base64DecodedLength,
-  utf8ToBase64,
-  base64ToUtf8,
+  webCryptoAvailableRaw,
+  randomBytesBase64Raw,
+  base64DecodedLengthRaw,
+  utf8ToBase64Raw,
+  base64ToUtf8Raw,
   extractJsError,
-  derivePbkdf2Sha256BitsBase64,
-  aesGcmEncryptUtf8,
-  aesGcmDecryptUtf8,
+  derivePbkdf2Sha256BitsBase64Raw,
+  aesGcmEncryptUtf8Raw,
+  aesGcmDecryptUtf8Raw,
+  defaultGetRandomBytes,
+  defaultDeriveKey,
+  defaultAesGcmEncrypt,
+  defaultAesGcmDecrypt,
+  defaultUtf8ToBase64,
+  defaultBase64ToUtf8,
+  webCryptoRuntime,
+  defaultRuntime,
+  WebCryptoEngine,
   cipherSuiteToString,
   cipherSuiteFromString,
   isValidKeyMaterial,
@@ -1064,6 +1422,7 @@ export {
   wrapAad,
   recoveryAad,
   envelopeAad,
+  validateEnvelopeAad,
   cryptoErrorToString,
   deriveKek,
   generateDek,
@@ -1072,17 +1431,18 @@ export {
   encryptWithVersions,
   encrypt,
   decrypt,
-  WebCryptoEngine,
   unlockWithPassphrase,
   rewrapDekWithPassphrase,
   createWrappedKey,
   changePassphrase,
   generateRecoveryKey,
   exportRecoveryKey,
+  importRecoveryKey,
   rotateRecoveryKey,
   restoreDekWithRecoveryKey,
+  restoreDekFromRecoveryKey,
   encodeEnvelope,
   decodeEnvelope,
   checkCompatibility,
 }
-/* derivePbkdf2Sha256BitsBase64 Not a pure module */
+/* derivePbkdf2Sha256BitsBase64Raw Not a pure module */

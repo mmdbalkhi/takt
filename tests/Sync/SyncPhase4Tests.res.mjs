@@ -264,18 +264,18 @@ function createTaskPayload(entityId, title) {
 async function run() {
   passed.contents = 0;
   failed.contents = 0;
-  let dekRes = await SyncCrypto.generateDek();
+  let dekRes = await SyncCrypto.generateDek(undefined);
   let dek;
   dek = dekRes.TAG === "Ok" ? dekRes._0 : "";
   let plaintext = "{\"title\":\"Top secret task\",\"description\":\"Private medical note — مرحبا\",\"tags\":[\"secret\"]}";
   let aad = "task:t-1";
-  let enc1Res = await SyncCrypto.encrypt(dek, "vault-key-1", plaintext, aad);
-  let enc2Res = await SyncCrypto.encrypt(dek, "vault-key-1", plaintext, aad);
+  let enc1Res = await SyncCrypto.encrypt(dek, "vault-key-1", plaintext, aad, undefined);
+  let enc2Res = await SyncCrypto.encrypt(dek, "vault-key-1", plaintext, aad, undefined);
   let env1;
   env1 = enc1Res.TAG === "Ok" ? enc1Res._0 : undefined;
   let env2;
   env2 = enc2Res.TAG === "Ok" ? enc2Res._0 : undefined;
-  let dec1Res = env1 !== undefined ? await SyncCrypto.decrypt(dek, env1) : ({
+  let dec1Res = env1 !== undefined ? await SyncCrypto.decrypt(dek, env1, undefined) : ({
       TAG: "Error",
       _0: {
         TAG: "DecryptionFailed",
@@ -285,7 +285,7 @@ async function run() {
   let codecRoundTrip;
   if (env1 !== undefined) {
     let decoded = SyncCrypto.decodeEnvelope(SyncCrypto.encodeEnvelope(env1));
-    codecRoundTrip = decoded.TAG === "Ok" ? await SyncCrypto.decrypt(dek, decoded._0) : ({
+    codecRoundTrip = decoded.TAG === "Ok" ? await SyncCrypto.decrypt(dek, decoded._0, undefined) : ({
         TAG: "Error",
         _0: decoded._0
       });
@@ -305,7 +305,107 @@ async function run() {
     tmp = tmp$1;
   }
   assertTrue("AES-256-GCM encrypt/decrypt round-trips UTF-8 plaintext and envelope JSON", tmp, "round-trip failed");
-  assertTrue("Every encryption uses a fresh 96-bit nonce and distinct ciphertext", env1 !== undefined && env2 !== undefined ? env1.envelopeVersion === 1 && env1.protocolVersion === SyncTypes.currentProtocolVersion && env1.schemaVersion === SyncTypes.currentSyncSchemaVersion && env1.keyId === "vault-key-1" && env1.cipher === "AES_256_GCM" && Stdlib_Option.isSome(env1.aadBase64) && env1.nonceBase64 !== env2.nonceBase64 && env1.ciphertextBase64 !== env2.ciphertextBase64 : false, "nonce/ciphertext reuse or envelope metadata mismatch");
+  assertTrue("Every encryption uses a fresh 96-bit nonce and distinct ciphertext", env1 !== undefined && env2 !== undefined ? env1.envelopeVersion === 1 && env1.protocolVersion === SyncTypes.currentProtocolVersion && env1.schemaVersion === SyncTypes.currentSyncSchemaVersion && env1.keyId === "vault-key-1" && env1.cipher === "AES_256_GCM" && Stdlib_Option.isSome(env1.aadBase64) && SyncCrypto.defaultRuntime.base64DecodedLength(env1.nonceBase64) === 12 && SyncCrypto.defaultRuntime.base64DecodedLength(env1.ciphertextBase64) === (SyncCrypto.defaultRuntime.base64DecodedLength(Stdlib_Result.getOrThrow(SyncCrypto.defaultRuntime.utf8ToBase64(plaintext), undefined)) + 16 | 0) && env1.nonceBase64 !== env2.nonceBase64 && env1.ciphertextBase64 !== env2.ciphertextBase64 : false, "nonce/ciphertext reuse or envelope metadata mismatch");
+  let runtimeCounters_random = {
+    contents: 0
+  };
+  let runtimeCounters_derive = {
+    contents: 0
+  };
+  let runtimeCounters_encrypt = {
+    contents: 0
+  };
+  let runtimeCounters_decrypt = {
+    contents: 0
+  };
+  let customRuntime_isAvailable = () => SyncCrypto.defaultRuntime.isAvailable();
+  let customRuntime_getRandomBytes = n => {
+    runtimeCounters_random.contents = runtimeCounters_random.contents + 1 | 0;
+    return SyncCrypto.defaultRuntime.getRandomBytes(n);
+  };
+  let customRuntime_deriveKey = (passphrase, saltBase64, iterations) => {
+    runtimeCounters_derive.contents = runtimeCounters_derive.contents + 1 | 0;
+    return SyncCrypto.defaultRuntime.deriveKey(passphrase, saltBase64, iterations);
+  };
+  let customRuntime_aesGcmEncrypt = (keyBase64, nonceBase64, plaintext, aad) => {
+    runtimeCounters_encrypt.contents = runtimeCounters_encrypt.contents + 1 | 0;
+    return SyncCrypto.defaultRuntime.aesGcmEncrypt(keyBase64, nonceBase64, plaintext, aad);
+  };
+  let customRuntime_aesGcmDecrypt = (keyBase64, nonceBase64, ciphertextBase64, aad) => {
+    runtimeCounters_decrypt.contents = runtimeCounters_decrypt.contents + 1 | 0;
+    return SyncCrypto.defaultRuntime.aesGcmDecrypt(keyBase64, nonceBase64, ciphertextBase64, aad);
+  };
+  let customRuntime_base64DecodedLength = SyncCrypto.defaultRuntime.base64DecodedLength;
+  let customRuntime_utf8ToBase64 = SyncCrypto.defaultRuntime.utf8ToBase64;
+  let customRuntime_base64ToUtf8 = SyncCrypto.defaultRuntime.base64ToUtf8;
+  let customRuntime = {
+    isAvailable: customRuntime_isAvailable,
+    getRandomBytes: customRuntime_getRandomBytes,
+    deriveKey: customRuntime_deriveKey,
+    aesGcmEncrypt: customRuntime_aesGcmEncrypt,
+    aesGcmDecrypt: customRuntime_aesGcmDecrypt,
+    base64DecodedLength: customRuntime_base64DecodedLength,
+    utf8ToBase64: customRuntime_utf8ToBase64,
+    base64ToUtf8: customRuntime_base64ToUtf8
+  };
+  let fastKdf = {
+    TAG: "PBKDF2_SHA256",
+    iterations: 1000
+  };
+  let customCreateRes = await SyncCrypto.createWrappedKey("injected runtime passphrase", "custom-key-1", fastKdf, customRuntime);
+  let customEnvRes;
+  customEnvRes = customCreateRes.TAG === "Ok" ? await SyncCrypto.encrypt(customCreateRes._0[0], "custom-key-1", "injected runtime plaintext", "custom-aad", customRuntime) : ({
+      TAG: "Error",
+      _0: customCreateRes._0
+    });
+  let customDek;
+  customDek = customCreateRes.TAG === "Ok" ? customCreateRes._0[0] : undefined;
+  let customUnlockRes;
+  customUnlockRes = customCreateRes.TAG === "Ok" ? await SyncCrypto.unlockWithPassphrase(customCreateRes._0[1], "injected runtime passphrase", customRuntime) : ({
+      TAG: "Error",
+      _0: customCreateRes._0
+    });
+  let customRoundTripRes = customDek !== undefined ? (
+      customEnvRes.TAG === "Ok" ? await SyncCrypto.decrypt(customDek, customEnvRes._0, customRuntime) : ({
+          TAG: "Error",
+          _0: customEnvRes._0
+        })
+    ) : (
+      customEnvRes.TAG === "Ok" ? ({
+          TAG: "Error",
+          _0: {
+            TAG: "DecryptionFailed",
+            _0: "no custom DEK"
+          }
+        }) : ({
+          TAG: "Error",
+          _0: customEnvRes._0
+        })
+    );
+  let defaultCrossDecryptRes = customDek !== undefined ? (
+      customEnvRes.TAG === "Ok" ? await SyncCrypto.decrypt(customDek, customEnvRes._0, undefined) : ({
+          TAG: "Error",
+          _0: customEnvRes._0
+        })
+    ) : (
+      customEnvRes.TAG === "Ok" ? ({
+          TAG: "Error",
+          _0: {
+            TAG: "DecryptionFailed",
+            _0: "no custom DEK"
+          }
+        }) : ({
+          TAG: "Error",
+          _0: customEnvRes._0
+        })
+    );
+  let tmp$2 = false;
+  if (Stdlib_Result.isOk(customCreateRes) && runtimeCounters_random.contents >= 3 && runtimeCounters_derive.contents >= 2 && runtimeCounters_encrypt.contents >= 2 && runtimeCounters_decrypt.contents >= 1) {
+    let tmp$3;
+    tmp$3 = customUnlockRes.TAG === "Ok" && customRoundTripRes.TAG === "Ok" && defaultCrossDecryptRes.TAG === "Ok" && customCreateRes.TAG === "Ok" ? customUnlockRes._0 === customCreateRes._0[0] && customRoundTripRes._0 === "injected runtime plaintext" && defaultCrossDecryptRes._0 === "injected runtime plaintext" : false;
+    tmp$2 = tmp$3;
+  }
+  assertTrue("Injected crypto runtime adapter handles wrap/encrypt/decrypt/unlock and cross-decrypts with default WebCrypto", tmp$2, "injected runtime was bypassed or incompatible with default runtime");
   let tamperedCipherRes = env1 !== undefined ? await SyncCrypto.decrypt(dek, {
       envelopeVersion: env1.envelopeVersion,
       protocolVersion: env1.protocolVersion,
@@ -315,7 +415,7 @@ async function run() {
       nonceBase64: env1.nonceBase64,
       aadBase64: env1.aadBase64,
       ciphertextBase64: flipFirstBase64Char(env1.ciphertextBase64)
-    }) : ({
+    }, undefined) : ({
       TAG: "Error",
       _0: {
         TAG: "DecryptionFailed",
@@ -335,7 +435,7 @@ async function run() {
       nonceBase64: env1.nonceBase64,
       aadBase64: aadValue,
       ciphertextBase64: env1.ciphertextBase64
-    });
+    }, undefined);
   } else {
     tamperedAadRes = {
       TAG: "Error",
@@ -354,7 +454,7 @@ async function run() {
       nonceBase64: env1.nonceBase64,
       aadBase64: env1.aadBase64,
       ciphertextBase64: env1.ciphertextBase64
-    }) : ({
+    }, undefined) : ({
       TAG: "Error",
       _0: {
         TAG: "DecryptionFailed",
@@ -370,7 +470,31 @@ async function run() {
       nonceBase64: env1.nonceBase64,
       aadBase64: env1.aadBase64,
       ciphertextBase64: env1.ciphertextBase64
-    }) : ({
+    }, undefined) : ({
+      TAG: "Error",
+      _0: {
+        TAG: "DecryptionFailed",
+        _0: "no envelope"
+      }
+    });
+  let tamperedProtocolRes = env1 !== undefined ? await SyncCrypto.decrypt(dek, {
+      envelopeVersion: env1.envelopeVersion,
+      protocolVersion: env1.protocolVersion + 1 | 0,
+      schemaVersion: env1.schemaVersion,
+      keyId: env1.keyId,
+      cipher: env1.cipher,
+      nonceBase64: env1.nonceBase64,
+      aadBase64: env1.aadBase64,
+      ciphertextBase64: env1.ciphertextBase64
+    }, undefined) : ({
+      TAG: "Error",
+      _0: {
+        TAG: "DecryptionFailed",
+        _0: "no envelope"
+      }
+    });
+  let otherDek = Stdlib_Result.getOrThrow(await SyncCrypto.generateDek(undefined), undefined);
+  let wrongKeyDecryptRes = env1 !== undefined ? await SyncCrypto.decrypt(otherDek, env1, undefined) : ({
       TAG: "Error",
       _0: {
         TAG: "DecryptionFailed",
@@ -386,7 +510,7 @@ async function run() {
       nonceBase64: env1.nonceBase64,
       aadBase64: env1.aadBase64,
       ciphertextBase64: env1.ciphertextBase64
-    }) : ({
+    }, undefined) : ({
       TAG: "Error",
       _0: {
         TAG: "DecryptionFailed",
@@ -394,61 +518,87 @@ async function run() {
       }
     });
   let unsupportedCipherRes = SyncCrypto.decodeEnvelope("{\"envelopeVersion\":1,\"protocolVersion\":1,\"schemaVersion\":2,\"keyId\":\"k\",\"cipher\":\"CHACHA20-POLY1305\",\"nonceBase64\":\"AAAA\",\"aadBase64\":null,\"ciphertextBase64\":\"AAAA\"}");
-  let tmp$2;
+  let tmp$4;
   if (tamperedCipherRes.TAG === "Ok") {
-    tmp$2 = false;
+    tmp$4 = false;
   } else {
-    let tmp$3 = tamperedCipherRes._0;
-    if (typeof tmp$3 !== "object" || tmp$3.TAG !== "DecryptionFailed" || tamperedAadRes.TAG === "Ok") {
-      tmp$2 = false;
+    let tmp$5 = tamperedCipherRes._0;
+    if (typeof tmp$5 !== "object" || tmp$5.TAG !== "DecryptionFailed" || tamperedAadRes.TAG === "Ok") {
+      tmp$4 = false;
     } else {
-      let tmp$4 = tamperedAadRes._0;
-      if (typeof tmp$4 !== "object" || tmp$4.TAG !== "DecryptionFailed" || tamperedKeyIdRes.TAG === "Ok") {
-        tmp$2 = false;
+      let tmp$6 = tamperedAadRes._0;
+      if (typeof tmp$6 !== "object" || tmp$6.TAG !== "DecryptionFailed" || tamperedKeyIdRes.TAG === "Ok") {
+        tmp$4 = false;
       } else {
-        let tmp$5 = tamperedKeyIdRes._0;
-        if (typeof tmp$5 !== "object" || tmp$5.TAG !== "DecryptionFailed" || tamperedSchemaRes.TAG === "Ok") {
-          tmp$2 = false;
+        let tmp$7 = tamperedKeyIdRes._0;
+        if (typeof tmp$7 !== "object" || tmp$7.TAG !== "DecryptionFailed" || tamperedSchemaRes.TAG === "Ok") {
+          tmp$4 = false;
         } else {
-          let tmp$6 = tamperedSchemaRes._0;
-          tmp$2 = typeof tmp$6 !== "object" ? false : tmp$6.TAG === "DecryptionFailed";
+          let tmp$8 = tamperedSchemaRes._0;
+          if (typeof tmp$8 !== "object" || tmp$8.TAG !== "DecryptionFailed" || tamperedProtocolRes.TAG === "Ok") {
+            tmp$4 = false;
+          } else {
+            let tmp$9 = tamperedProtocolRes._0;
+            if (typeof tmp$9 !== "object" || tmp$9.TAG !== "DecryptionFailed" || wrongKeyDecryptRes.TAG === "Ok") {
+              tmp$4 = false;
+            } else {
+              let tmp$10 = wrongKeyDecryptRes._0;
+              tmp$4 = typeof tmp$10 !== "object" ? false : tmp$10.TAG === "DecryptionFailed";
+            }
+          }
         }
       }
     }
   }
-  assertTrue("Tampering ciphertext, AAD, keyId, or schema version fails AES-GCM authentication", tmp$2, "tampered envelope was not rejected");
-  let tmp$7;
+  assertTrue("Tampering ciphertext, AAD header, keyId, protocol, or schema version fails AES-GCM authentication", tmp$4, "tampered envelope was not rejected");
+  let tmp$11;
   if (unsupportedVersionRes.TAG === "Ok") {
-    tmp$7 = false;
+    tmp$11 = false;
   } else {
     let match = unsupportedVersionRes._0;
     if (typeof match !== "object" || match.TAG !== "UnsupportedEnvelopeVersion" || match._0 !== 99 || unsupportedCipherRes.TAG === "Ok") {
-      tmp$7 = false;
+      tmp$11 = false;
     } else {
       let match$1 = unsupportedCipherRes._0;
-      tmp$7 = typeof match$1 !== "object" || match$1.TAG !== "UnsupportedCipher" ? false : match$1._0 === "CHACHA20-POLY1305";
+      tmp$11 = typeof match$1 !== "object" || match$1.TAG !== "UnsupportedCipher" ? false : match$1._0 === "CHACHA20-POLY1305";
     }
   }
-  assertTrue("Unsupported envelope versions and cipher suites fail cleanly", tmp$7, "unsupported version/cipher handling mismatch");
-  let fastKdf = {
-    TAG: "PBKDF2_SHA256",
-    iterations: 1000
-  };
-  let createRes = await SyncCrypto.createWrappedKey("correct horse battery staple", "key-1", fastKdf);
+  assertTrue("Unsupported envelope versions and cipher suites fail cleanly", tmp$11, "unsupported version/cipher handling mismatch");
+  let createRes = await SyncCrypto.createWrappedKey("correct horse battery staple", "key-1", fastKdf, undefined);
   let createdDek;
   createdDek = createRes.TAG === "Ok" ? createRes._0[0] : undefined;
   let wrapped1;
   wrapped1 = createRes.TAG === "Ok" ? createRes._0[1] : undefined;
-  let wrongUnlockRes = wrapped1 !== undefined ? await SyncCrypto.unlockWithPassphrase(wrapped1, "wrong passphrase") : ({
+  let wrongUnlockRes = wrapped1 !== undefined ? await SyncCrypto.unlockWithPassphrase(wrapped1, "wrong passphrase", undefined) : ({
       TAG: "Error",
       _0: "InvalidPassphraseOrKey"
     });
-  let unlockRes = wrapped1 !== undefined ? await SyncCrypto.unlockWithPassphrase(wrapped1, "correct horse battery staple") : ({
+  let unlockRes = wrapped1 !== undefined ? await SyncCrypto.unlockWithPassphrase(wrapped1, "correct horse battery staple", undefined) : ({
+      TAG: "Error",
+      _0: "InvalidPassphraseOrKey"
+    });
+  let tamperedWrapUnlockRes = wrapped1 !== undefined ? await SyncCrypto.unlockWithPassphrase({
+      keyId: wrapped1.keyId,
+      wrapAlgorithm: wrapped1.wrapAlgorithm,
+      kdfParams: wrapped1.kdfParams,
+      nonceBase64: wrapped1.nonceBase64,
+      wrappedDekBase64: flipFirstBase64Char(wrapped1.wrappedDekBase64)
+    }, "correct horse battery staple", undefined) : ({
+      TAG: "Error",
+      _0: "InvalidPassphraseOrKey"
+    });
+  let tamperedWrapKeyIdRes = wrapped1 !== undefined ? await SyncCrypto.unlockWithPassphrase({
+      keyId: "key-tampered",
+      wrapAlgorithm: wrapped1.wrapAlgorithm,
+      kdfParams: wrapped1.kdfParams,
+      nonceBase64: wrapped1.nonceBase64,
+      wrappedDekBase64: wrapped1.wrappedDekBase64
+    }, "correct horse battery staple", undefined) : ({
       TAG: "Error",
       _0: "InvalidPassphraseOrKey"
     });
   let journalPlaintext = "{\"title\":\"Journal entry encrypted once\"}";
-  let journalEnvRes = createdDek !== undefined ? await SyncCrypto.encrypt(createdDek, "key-1", journalPlaintext, "journal") : ({
+  let journalEnvRes = createdDek !== undefined ? await SyncCrypto.encrypt(createdDek, "key-1", journalPlaintext, "journal", undefined) : ({
       TAG: "Error",
       _0: {
         TAG: "EncryptionFailed",
@@ -457,21 +607,21 @@ async function run() {
     });
   let journalEnv;
   journalEnv = journalEnvRes.TAG === "Ok" ? journalEnvRes._0 : undefined;
-  let changeWrongRes = wrapped1 !== undefined ? await SyncCrypto.changePassphrase(wrapped1, "wrong passphrase", "new passphrase", "key-2", fastKdf) : ({
+  let changeWrongRes = wrapped1 !== undefined ? await SyncCrypto.changePassphrase(wrapped1, "wrong passphrase", "new passphrase", "key-2", fastKdf, undefined) : ({
       TAG: "Error",
       _0: "InvalidPassphraseOrKey"
     });
-  let changeOkRes = wrapped1 !== undefined ? await SyncCrypto.changePassphrase(wrapped1, "correct horse battery staple", "new passphrase", "key-2", fastKdf) : ({
+  let changeOkRes = wrapped1 !== undefined ? await SyncCrypto.changePassphrase(wrapped1, "correct horse battery staple", "new passphrase", "key-2", fastKdf, undefined) : ({
       TAG: "Error",
       _0: "InvalidPassphraseOrKey"
     });
   let wrapped2;
   wrapped2 = changeOkRes.TAG === "Ok" ? changeOkRes._0 : undefined;
-  let unlockNewRes = wrapped2 !== undefined ? await SyncCrypto.unlockWithPassphrase(wrapped2, "new passphrase") : ({
+  let unlockNewRes = wrapped2 !== undefined ? await SyncCrypto.unlockWithPassphrase(wrapped2, "new passphrase", undefined) : ({
       TAG: "Error",
       _0: "InvalidPassphraseOrKey"
     });
-  let decryptJournalAfterRewrap = createdDek !== undefined && journalEnv !== undefined ? await SyncCrypto.decrypt(createdDek, journalEnv) : ({
+  let decryptJournalAfterRewrap = createdDek !== undefined && journalEnv !== undefined ? await SyncCrypto.decrypt(createdDek, journalEnv, undefined) : ({
       TAG: "Error",
       _0: {
         TAG: "DecryptionFailed",
@@ -486,33 +636,43 @@ async function run() {
       parallelism: 1
     },
     saltBase64: "AAAAAAAAAAAAAAAAAAAAAA=="
-  });
-  let tmp$8 = false;
+  }, undefined);
+  let tmp$12 = false;
   if (Stdlib_Result.isOk(createRes)) {
-    let tmp$9;
+    let tmp$13;
     if (wrapped1 !== undefined && createdDek !== undefined && wrongUnlockRes.TAG !== "Ok") {
-      let tmp$10 = wrongUnlockRes._0;
-      tmp$9 = typeof tmp$10 !== "object" && tmp$10 === "InvalidPassphraseOrKey" && unlockRes.TAG === "Ok" ? wrapped1.keyId === "key-1" && Primitive_object.equal(wrapped1.kdfParams.algorithm, fastKdf) && wrapped1.kdfParams.saltBase64 !== "" && wrapped1.nonceBase64 !== "" && wrapped1.wrappedDekBase64 !== "" && unlockRes._0 === createdDek : false;
+      let tmp$14 = wrongUnlockRes._0;
+      if (typeof tmp$14 !== "object" && tmp$14 === "InvalidPassphraseOrKey" && unlockRes.TAG === "Ok" && tamperedWrapUnlockRes.TAG !== "Ok") {
+        let tmp$15 = tamperedWrapUnlockRes._0;
+        if (typeof tmp$15 !== "object" && tmp$15 === "InvalidPassphraseOrKey" && tamperedWrapKeyIdRes.TAG !== "Ok") {
+          let tmp$16 = tamperedWrapKeyIdRes._0;
+          tmp$13 = typeof tmp$16 !== "object" && tmp$16 === "InvalidPassphraseOrKey" ? wrapped1.keyId === "key-1" && wrapped1.wrapAlgorithm === "AES_256_GCM" && Primitive_object.equal(wrapped1.kdfParams.algorithm, fastKdf) && wrapped1.kdfParams.saltBase64 !== "" && wrapped1.nonceBase64 !== "" && wrapped1.wrappedDekBase64 !== "" && unlockRes._0 === createdDek : false;
+        } else {
+          tmp$13 = false;
+        }
+      } else {
+        tmp$13 = false;
+      }
     } else {
-      tmp$9 = false;
+      tmp$13 = false;
     }
-    tmp$8 = tmp$9;
+    tmp$12 = tmp$13;
   }
-  assertTrue("KEK->DEK wrap unlocks with the right passphrase and rejects the wrong passphrase", tmp$8, "KEK/DEK wrap or wrong-passphrase rejection failed");
-  let tmp$11;
-  tmp$11 = wrapped1 !== undefined && wrapped2 !== undefined && unlockNewRes.TAG === "Ok" && decryptJournalAfterRewrap.TAG === "Ok" ? Stdlib_Result.isError(changeWrongRes) && wrapped2.keyId === "key-2" && wrapped2.kdfParams.saltBase64 !== wrapped1.kdfParams.saltBase64 && wrapped2.nonceBase64 !== wrapped1.nonceBase64 && wrapped2.wrappedDekBase64 !== wrapped1.wrappedDekBase64 && (
+  assertTrue("KEK->DEK wrap unlocks with the right passphrase and rejects the wrong passphrase", tmp$12, "KEK/DEK wrap or wrong-passphrase rejection failed");
+  let tmp$17;
+  tmp$17 = wrapped1 !== undefined && wrapped2 !== undefined && unlockNewRes.TAG === "Ok" && decryptJournalAfterRewrap.TAG === "Ok" ? Stdlib_Result.isError(changeWrongRes) && wrapped2.keyId === "key-2" && wrapped2.kdfParams.saltBase64 !== wrapped1.kdfParams.saltBase64 && wrapped2.nonceBase64 !== wrapped1.nonceBase64 && wrapped2.wrappedDekBase64 !== wrapped1.wrappedDekBase64 && (
       createdDek !== undefined ? unlockNewRes._0 === createdDek : false
     ) && decryptJournalAfterRewrap._0 === journalPlaintext : false;
-  assertTrue("Passphrase change re-wraps DEK with a fresh salt/nonce without re-encrypting the journal", tmp$11, "passphrase re-wrap corrupted DEK or journal decryption");
-  let tmp$12;
+  assertTrue("Passphrase change re-wraps DEK with a fresh salt/nonce without re-encrypting the journal", tmp$17, "passphrase re-wrap corrupted DEK or journal decryption");
+  let tmp$18;
   if (argonRes.TAG === "Ok") {
-    tmp$12 = false;
+    tmp$18 = false;
   } else {
     let msg = argonRes._0;
-    tmp$12 = typeof msg !== "object" || msg.TAG !== "EncryptionFailed" ? false : msg._0.includes("Argon2id");
+    tmp$18 = typeof msg !== "object" || msg.TAG !== "EncryptionFailed" ? false : msg._0.includes("Argon2id");
   }
-  assertTrue("Argon2id is typed but returns a clean unavailable error without locking out the KDF interface", tmp$12, "Argon2id did not return a clean error");
-  let rk1Res = createdDek !== undefined ? await SyncCrypto.generateRecoveryKey(createdDek, "rec-1", 1000.0, undefined) : ({
+  assertTrue("Argon2id is typed but returns a clean unavailable error without locking out the KDF interface", tmp$18, "Argon2id did not return a clean error");
+  let rk1Res = createdDek !== undefined ? await SyncCrypto.generateRecoveryKey(createdDek, "rec-1", 1000.0, undefined, undefined) : ({
       TAG: "Error",
       _0: {
         TAG: "EncryptionFailed",
@@ -522,11 +682,24 @@ async function run() {
   let rk1;
   rk1 = rk1Res.TAG === "Ok" ? rk1Res._0 : undefined;
   let rk1Secret = rk1 !== undefined ? SyncCrypto.exportRecoveryKey(rk1) : "";
-  let restoreRes = rk1 !== undefined ? await SyncCrypto.restoreDekWithRecoveryKey(rk1Secret, rk1.descriptor) : ({
+  let restoreRes = rk1 !== undefined ? await SyncCrypto.restoreDekWithRecoveryKey(rk1Secret, rk1.descriptor, undefined) : ({
       TAG: "Error",
       _0: "InvalidPassphraseOrKey"
     });
-  let wrongRestoreRes = rk1 !== undefined ? await SyncCrypto.restoreDekWithRecoveryKey(flipFirstBase64Char(rk1Secret), rk1.descriptor) : ({
+  let importedRkRes = rk1 !== undefined ? SyncCrypto.importRecoveryKey(rk1Secret, rk1.descriptor, undefined) : ({
+      TAG: "Error",
+      _0: "InvalidPassphraseOrKey"
+    });
+  let importedRestoreRes;
+  importedRestoreRes = importedRkRes.TAG === "Ok" ? await SyncCrypto.restoreDekFromRecoveryKey(importedRkRes._0, undefined) : ({
+      TAG: "Error",
+      _0: importedRkRes._0
+    });
+  let badImportRes = rk1 !== undefined ? SyncCrypto.importRecoveryKey("AAAA", rk1.descriptor, undefined) : ({
+      TAG: "Error",
+      _0: "InvalidPassphraseOrKey"
+    });
+  let wrongRestoreRes = rk1 !== undefined ? await SyncCrypto.restoreDekWithRecoveryKey(flipFirstBase64Char(rk1Secret), rk1.descriptor, undefined) : ({
       TAG: "Error",
       _0: "InvalidPassphraseOrKey"
     });
@@ -537,9 +710,10 @@ async function run() {
       keyId: "rec-tampered",
       createdAt: init.createdAt,
       rotatedFromKeyId: init.rotatedFromKeyId,
+      wrapAlgorithm: init.wrapAlgorithm,
       wrappedDekBase64: init.wrappedDekBase64,
       nonceBase64: init.nonceBase64
-    });
+    }, undefined);
   } else {
     tamperedDescriptorRes = {
       TAG: "Error",
@@ -547,24 +721,24 @@ async function run() {
     };
   }
   let restoredWithNewPassphrase;
-  restoredWithNewPassphrase = restoreRes.TAG === "Ok" ? await SyncCrypto.rewrapDekWithPassphrase(restoreRes._0, "restored passphrase", "key-restored", fastKdf) : ({
+  restoredWithNewPassphrase = restoreRes.TAG === "Ok" ? await SyncCrypto.rewrapDekWithPassphrase(restoreRes._0, "restored passphrase", "key-restored", fastKdf, undefined) : ({
       TAG: "Error",
       _0: "InvalidPassphraseOrKey"
     });
   let unlockRestoredRes;
-  unlockRestoredRes = restoredWithNewPassphrase.TAG === "Ok" ? await SyncCrypto.unlockWithPassphrase(restoredWithNewPassphrase._0, "restored passphrase") : ({
+  unlockRestoredRes = restoredWithNewPassphrase.TAG === "Ok" ? await SyncCrypto.unlockWithPassphrase(restoredWithNewPassphrase._0, "restored passphrase", undefined) : ({
       TAG: "Error",
       _0: "InvalidPassphraseOrKey"
     });
   let decryptJournalAfterRestore;
-  decryptJournalAfterRestore = unlockRestoredRes.TAG === "Ok" && journalEnv !== undefined ? await SyncCrypto.decrypt(unlockRestoredRes._0, journalEnv) : ({
+  decryptJournalAfterRestore = unlockRestoredRes.TAG === "Ok" && journalEnv !== undefined ? await SyncCrypto.decrypt(unlockRestoredRes._0, journalEnv, undefined) : ({
       TAG: "Error",
       _0: {
         TAG: "DecryptionFailed",
         _0: "missing restored DEK or envelope"
       }
     });
-  let rk2Res = createdDek !== undefined && rk1 !== undefined ? await SyncCrypto.rotateRecoveryKey(createdDek, rk1.descriptor, "rec-2", 2000.0) : ({
+  let rk2Res = createdDek !== undefined && rk1 !== undefined ? await SyncCrypto.rotateRecoveryKey(createdDek, rk1.descriptor, "rec-2", 2000.0, undefined) : ({
       TAG: "Error",
       _0: {
         TAG: "EncryptionFailed",
@@ -574,40 +748,50 @@ async function run() {
   let rk2;
   rk2 = rk2Res.TAG === "Ok" ? rk2Res._0 : undefined;
   let rk2Secret = rk2 !== undefined ? SyncCrypto.exportRecoveryKey(rk2) : "";
-  let restoreRk2Res = rk2 !== undefined ? await SyncCrypto.restoreDekWithRecoveryKey(rk2Secret, rk2.descriptor) : ({
+  let restoreRk2Res = rk2 !== undefined ? await SyncCrypto.restoreDekWithRecoveryKey(rk2Secret, rk2.descriptor, undefined) : ({
       TAG: "Error",
       _0: "InvalidPassphraseOrKey"
     });
-  let oldSecretAgainstNewRes = rk2 !== undefined ? await SyncCrypto.restoreDekWithRecoveryKey(rk1Secret, rk2.descriptor) : ({
+  let oldSecretAgainstNewRes = rk2 !== undefined ? await SyncCrypto.restoreDekWithRecoveryKey(rk1Secret, rk2.descriptor, undefined) : ({
       TAG: "Error",
       _0: "InvalidPassphraseOrKey"
     });
-  let tmp$13;
-  if (rk1 !== undefined && createdDek !== undefined && restoreRes.TAG === "Ok" && wrongRestoreRes.TAG !== "Ok") {
-    let tmp$14 = wrongRestoreRes._0;
-    if (typeof tmp$14 !== "object" && tmp$14 === "InvalidPassphraseOrKey" && tamperedDescriptorRes.TAG !== "Ok") {
-      let tmp$15 = tamperedDescriptorRes._0;
-      tmp$13 = typeof tmp$15 !== "object" && tmp$15 === "InvalidPassphraseOrKey" ? rk1.keyId === "rec-1" && rk1.createdAt === 1000.0 && Stdlib_Option.isNone(rk1.rotatedFromKeyId) && rk1.secretBase64 !== "" && rk1.secretBase64 !== createdDek && rk1.descriptor.wrappedDekBase64 !== "" && rk1.descriptor.nonceBase64 !== "" && rk1Secret === rk1.secretBase64 && restoreRes._0 === createdDek : false;
+  let tmp$19;
+  if (rk1 !== undefined && createdDek !== undefined && restoreRes.TAG === "Ok" && importedRkRes.TAG === "Ok") {
+    let imported = importedRkRes._0;
+    if (importedRestoreRes.TAG === "Ok" && badImportRes.TAG !== "Ok") {
+      let tmp$20 = badImportRes._0;
+      if (typeof tmp$20 !== "object" && tmp$20 === "InvalidPassphraseOrKey" && wrongRestoreRes.TAG !== "Ok") {
+        let tmp$21 = wrongRestoreRes._0;
+        if (typeof tmp$21 !== "object" && tmp$21 === "InvalidPassphraseOrKey" && tamperedDescriptorRes.TAG !== "Ok") {
+          let tmp$22 = tamperedDescriptorRes._0;
+          tmp$19 = typeof tmp$22 !== "object" && tmp$22 === "InvalidPassphraseOrKey" ? rk1.keyId === "rec-1" && rk1.createdAt === 1000.0 && Stdlib_Option.isNone(rk1.rotatedFromKeyId) && rk1.descriptor.wrapAlgorithm === "AES_256_GCM" && rk1.secretBase64 !== "" && rk1.secretBase64 !== createdDek && rk1.descriptor.wrappedDekBase64 !== "" && rk1.descriptor.nonceBase64 !== "" && rk1Secret === rk1.secretBase64 && restoreRes._0 === createdDek && importedRestoreRes._0 === createdDek && imported.secretBase64 === rk1Secret && imported.descriptor.keyId === "rec-1" : false;
+        } else {
+          tmp$19 = false;
+        }
+      } else {
+        tmp$19 = false;
+      }
     } else {
-      tmp$13 = false;
+      tmp$19 = false;
     }
   } else {
-    tmp$13 = false;
+    tmp$19 = false;
   }
-  assertTrue("Recovery key generation/export restores the exact DEK and rejects wrong or tampered material", tmp$13, "recovery key restore or rejection failed");
-  let tmp$16;
-  tmp$16 = unlockRestoredRes.TAG === "Ok" && decryptJournalAfterRestore.TAG === "Ok" && createdDek !== undefined ? unlockRestoredRes._0 === createdDek && decryptJournalAfterRestore._0 === journalPlaintext : false;
-  assertTrue("Recovery key restore can re-wrap DEK under a new passphrase without touching existing ciphertext", tmp$16, "recovery-restored DEK could not decrypt existing journal");
-  let tmp$17;
+  assertTrue("Recovery key generation/export/import restores the exact DEK and rejects wrong or tampered material", tmp$19, "recovery key restore or rejection failed");
+  let tmp$23;
+  tmp$23 = unlockRestoredRes.TAG === "Ok" && decryptJournalAfterRestore.TAG === "Ok" && createdDek !== undefined ? unlockRestoredRes._0 === createdDek && decryptJournalAfterRestore._0 === journalPlaintext : false;
+  assertTrue("Recovery key restore can re-wrap DEK under a new passphrase without touching existing ciphertext", tmp$23, "recovery-restored DEK could not decrypt existing journal");
+  let tmp$24;
   if (rk1 !== undefined && rk2 !== undefined && restoreRk2Res.TAG === "Ok" && oldSecretAgainstNewRes.TAG !== "Ok") {
-    let tmp$18 = oldSecretAgainstNewRes._0;
-    tmp$17 = typeof tmp$18 !== "object" && tmp$18 === "InvalidPassphraseOrKey" ? rk2.descriptor.keyId === "rec-2" && Primitive_object.equal(rk2.descriptor.rotatedFromKeyId, "rec-1") && rk2.secretBase64 !== rk1.secretBase64 && (
+    let tmp$25 = oldSecretAgainstNewRes._0;
+    tmp$24 = typeof tmp$25 !== "object" && tmp$25 === "InvalidPassphraseOrKey" ? rk2.descriptor.keyId === "rec-2" && Primitive_object.equal(rk2.descriptor.rotatedFromKeyId, "rec-1") && rk2.secretBase64 !== rk1.secretBase64 && (
         createdDek !== undefined ? restoreRk2Res._0 === createdDek : false
       ) : false;
   } else {
-    tmp$17 = false;
+    tmp$24 = false;
   }
-  assertTrue("Recovery key rotation links rotatedFromKeyId, invalidates the old secret, and restores the DEK", tmp$17, "recovery key rotation mismatch");
+  assertTrue("Recovery key rotation links rotatedFromKeyId, invalidates the old secret, and restores the DEK", tmp$24, "recovery key rotation mismatch");
   let newerSchema = SyncCrypto.checkCompatibility(SyncTypes.currentProtocolVersion, SyncTypes.currentSyncSchemaVersion + 1 | 0);
   let newerProtocol = SyncCrypto.checkCompatibility(SyncTypes.currentProtocolVersion + 1 | 0, SyncTypes.currentSyncSchemaVersion);
   let compatible = SyncCrypto.checkCompatibility(SyncTypes.currentProtocolVersion, SyncTypes.currentSyncSchemaVersion);
@@ -659,7 +843,7 @@ async function run() {
   let encBatchRef = match$2[0];
   let encBatchRes2 = await SyncProvider.encodeEncryptedOperationBatch(dek, "key-1", idA, opsA, 3000.0);
   let match$3 = Stdlib_Result.getOrThrow(encBatchRes2, undefined);
-  let wrongDek = Stdlib_Result.getOrThrow(await SyncCrypto.generateDek(), undefined);
+  let wrongDek = Stdlib_Result.getOrThrow(await SyncCrypto.generateDek(undefined), undefined);
   let decodedEncBatch = await SyncProvider.decodeEncryptedOperationBatch(dek, encBatchBlob);
   let wrongKeyBatchDecode = await SyncProvider.decodeEncryptedOperationBatch(wrongDek, encBatchBlob);
   let env = SyncCrypto.decodeEnvelope(encBatchBlob);
@@ -682,30 +866,30 @@ async function run() {
   let tamperedBatchDecode = await SyncProvider.decodeEncryptedOperationBatch(dek, tamperedEncBatchBlob);
   let emptyEncBatch = await SyncProvider.encodeEncryptedOperationBatch(dek, "key-1", idA, [], 3000.0);
   let mixedEncBatch = await SyncProvider.encodeEncryptedOperationBatch(dek, "key-1", idB, opsA, 3000.0);
-  let tmp$19 = false;
-  let tmp$20 = false;
-  let tmp$21 = false;
+  let tmp$26 = false;
+  let tmp$27 = false;
+  let tmp$28 = false;
   if (encBatchRef.fromSequence === 1 && encBatchRef.toSequence === 2 && encBatchRef.checksum === SyncCodecs.computeChecksum(encBatchBlob) && encBatchRef.byteLength === encBatchBlob.length && encBatchRef.batchId !== match$3[0].batchId && encBatchBlob !== match$3[1] && !encBatchBlob.includes("Secret alpha title") && !encBatchBlob.includes("Secret beta title") && !encBatchBlob.includes("t-1") && !encBatchBlob.includes("takt-op-batch-v1") && encBatchBlob.includes("\"ciphertextBase64\"")) {
-    let tmp$22;
+    let tmp$29;
     if (decodedEncBatch.TAG === "Ok") {
       let batch = decodedEncBatch._0;
-      tmp$22 = Primitive_object.equal(batch.deviceId, idA) && batch.fromSequence === 1 && batch.toSequence === 2 && batch.operations.length === 2;
+      tmp$29 = Primitive_object.equal(batch.deviceId, idA) && batch.fromSequence === 1 && batch.toSequence === 2 && batch.operations.length === 2;
     } else {
-      tmp$22 = false;
+      tmp$29 = false;
     }
-    tmp$21 = tmp$22;
+    tmp$28 = tmp$29;
   }
-  if (tmp$21) {
-    let tmp$23;
-    tmp$23 = wrongKeyBatchDecode.TAG === "Ok" ? false : wrongKeyBatchDecode._0.TAG === "CorruptPayload";
-    tmp$20 = tmp$23;
+  if (tmp$28) {
+    let tmp$30;
+    tmp$30 = wrongKeyBatchDecode.TAG === "Ok" ? false : wrongKeyBatchDecode._0.TAG === "CorruptPayload";
+    tmp$27 = tmp$30;
   }
-  if (tmp$20) {
-    let tmp$24;
-    tmp$24 = tamperedBatchDecode.TAG === "Ok" ? false : tamperedBatchDecode._0.TAG === "CorruptPayload";
-    tmp$19 = tmp$24;
+  if (tmp$27) {
+    let tmp$31;
+    tmp$31 = tamperedBatchDecode.TAG === "Ok" ? false : tamperedBatchDecode._0.TAG === "CorruptPayload";
+    tmp$26 = tmp$31;
   }
-  assertTrue("Encrypted operation batch hides plaintext, uses fresh nonces, round-trips, and rejects wrong key/tamper/empty/cross-device", tmp$19 && Stdlib_Result.isError(emptyEncBatch) && Stdlib_Result.isError(mixedEncBatch), "encrypted operation batch boundary mismatch");
+  assertTrue("Encrypted operation batch hides plaintext, uses fresh nonces, round-trips, and rejects wrong key/tamper/empty/cross-device", tmp$26 && Stdlib_Result.isError(emptyEncBatch) && Stdlib_Result.isError(mixedEncBatch), "encrypted operation batch boundary mismatch");
   let init$1 = mkOp(idA, 3, {
     TAG: "UnknownOperation",
     opType: "entity.annotate_v99",
@@ -764,19 +948,19 @@ async function run() {
   let futureOpDecodedOk;
   if (op.TAG === "Ok") {
     let op$1 = op._0;
-    let tmp$25 = false;
+    let tmp$32 = false;
     if (op$1.schemaVersion === (SyncTypes.currentSyncSchemaVersion + 1 | 0)) {
       let extra = op$1.unknownFields;
-      tmp$25 = extra !== undefined ? Primitive_object.equal(Codecs.getString(extra, "futureOpHeader"), {
+      tmp$32 = extra !== undefined ? Primitive_object.equal(Codecs.getString(extra, "futureOpHeader"), {
           TAG: "Ok",
           _0: "keep-op"
         }) : false;
     }
-    if (tmp$25) {
+    if (tmp$32) {
       let match$5 = op$1.payload;
-      let tmp$26;
-      tmp$26 = match$5.TAG === "UnknownOperation" ? match$5.opType === "entity.annotate_v99" && Primitive_object.equal(match$5.entityKind, "task") && Primitive_object.equal(match$5.entityId, "t-1") && JSON.stringify(match$5.rawPayload).includes("future payload") : false;
-      futureOpDecodedOk = tmp$26;
+      let tmp$33;
+      tmp$33 = match$5.TAG === "UnknownOperation" ? match$5.opType === "entity.annotate_v99" && Primitive_object.equal(match$5.entityKind, "task") && Primitive_object.equal(match$5.entityId, "t-1") && JSON.stringify(match$5.rawPayload).includes("future payload") : false;
+      futureOpDecodedOk = tmp$33;
     } else {
       futureOpDecodedOk = false;
     }
@@ -836,19 +1020,19 @@ async function run() {
   } else {
     snapshotRoundTripOk = false;
   }
-  let tmp$27 = false;
-  let tmp$28 = false;
+  let tmp$34 = false;
+  let tmp$35 = false;
   if (snapRef.snapshotId.startsWith("snap-secret-1-") && snapRef.snapshotId !== "snap-secret-1" && snapRef.checksum === SyncCodecs.computeChecksum(snapBlob) && snapRef.byteLength === snapBlob.length && !snapBlob.includes("snapshot secret data") && !snapBlob.includes("snap-secret-1") && snapshotRoundTripOk) {
-    let tmp$29;
-    tmp$29 = wrongKeySnapRes.TAG === "Ok" ? false : wrongKeySnapRes._0.TAG === "CorruptPayload";
-    tmp$28 = tmp$29;
+    let tmp$36;
+    tmp$36 = wrongKeySnapRes.TAG === "Ok" ? false : wrongKeySnapRes._0.TAG === "CorruptPayload";
+    tmp$35 = tmp$36;
   }
-  if (tmp$28) {
-    let tmp$30;
-    tmp$30 = tamperedSnapRes.TAG === "Ok" ? false : tamperedSnapRes._0.TAG === "CorruptPayload";
-    tmp$27 = tmp$30;
+  if (tmp$35) {
+    let tmp$37;
+    tmp$37 = tamperedSnapRes.TAG === "Ok" ? false : tamperedSnapRes._0.TAG === "CorruptPayload";
+    tmp$34 = tmp$37;
   }
-  assertTrue("Encrypted snapshot round-trips opaque state, derives wire snapshotId, and rejects wrong key/tamper", tmp$27, "encrypted snapshot boundary mismatch");
+  assertTrue("Encrypted snapshot round-trips opaque state, derives wire snapshotId, and rejects wrong key/tamper", tmp$34, "encrypted snapshot boundary mismatch");
   let srv = makeMockServer();
   let davA = Stdlib_Result.getOrThrow(WebDAVProvider.create({
     providerId: "webdav-e2ee",
@@ -933,25 +1117,25 @@ async function run() {
   let match$11 = srv.files.get("/takt/manifest.enc");
   let manifestRawAfterA = match$11 !== undefined ? match$11[0] : "";
   let manifestAfterA = SyncProvider.decodeManifest(manifestRawAfterA);
-  let tmp$31 = false;
-  let tmp$32;
+  let tmp$38 = false;
+  let tmp$39;
   if (syncA.TAG === "Ok") {
     let out = syncA._0;
-    tmp$32 = out.pushedBatches === 1 && out.pushedOperations === 3 && SyncCausality.VersionVector.get(out.state.acknowledgedVector, idAEngine) === 3;
+    tmp$39 = out.pushedBatches === 1 && out.pushedOperations === 3 && SyncCausality.VersionVector.get(out.state.acknowledgedVector, idAEngine) === 3;
   } else {
-    tmp$32 = false;
+    tmp$39 = false;
   }
-  if (tmp$32 && batchPaths.length === 1 && storedBatchBlob.length > 0 && !storedBatchBlob.includes("Encrypted alpha title") && !storedBatchBlob.includes("Encrypted beta title") && !storedBatchBlob.includes("t-1") && !storedBatchBlob.includes("takt-op-batch-v1") && storedBatchBlob.includes("\"ciphertextBase64\"")) {
-    let tmp$33;
+  if (tmp$39 && batchPaths.length === 1 && storedBatchBlob.length > 0 && !storedBatchBlob.includes("Encrypted alpha title") && !storedBatchBlob.includes("Encrypted beta title") && !storedBatchBlob.includes("t-1") && !storedBatchBlob.includes("takt-op-batch-v1") && storedBatchBlob.includes("\"ciphertextBase64\"")) {
+    let tmp$40;
     if (manifestAfterA.TAG === "Ok") {
       let m = manifestAfterA._0;
-      tmp$33 = Primitive_object.equal(m.encryptionKeyId, "key-1") && m.schemaVersion === SyncTypes.currentSyncSchemaVersion && m.batches.length === 1;
+      tmp$40 = Primitive_object.equal(m.encryptionKeyId, "key-1") && m.schemaVersion === SyncTypes.currentSyncSchemaVersion && m.batches.length === 1;
     } else {
-      tmp$33 = false;
+      tmp$40 = false;
     }
-    tmp$31 = tmp$33;
+    tmp$38 = tmp$40;
   }
-  assertTrue("Encrypted coordinator pushes one opaque batch and manifest with encryptionKeyId; plaintext never reaches WebDAV", tmp$31, "encrypted coordinator push leaked plaintext or manifest mismatch");
+  assertTrue("Encrypted coordinator pushes one opaque batch and manifest with encryptionKeyId; plaintext never reaches WebDAV", tmp$38, "encrypted coordinator push leaked plaintext or manifest mismatch");
   let davB = Stdlib_Result.getOrThrow(WebDAVProvider.create({
     providerId: "webdav-e2ee",
     baseUrl: "https://dav.example.test",
@@ -966,19 +1150,19 @@ async function run() {
   SyncCoordinator.registerProvider(coordB, WebDAVProvider.asAdapter(davB));
   let syncB1 = await SyncCoordinator.syncProvider(coordB, "webdav-e2ee", 4020.0, undefined, undefined, Primitive_option.some(encConfig));
   let syncB2 = await SyncCoordinator.syncProvider(coordB, "webdav-e2ee", 4021.0, undefined, undefined, Primitive_option.some(encConfig));
-  let tmp$34;
+  let tmp$41;
   if (syncB1.TAG === "Ok") {
     let r1 = syncB1._0;
     if (syncB2.TAG === "Ok") {
       let r2 = syncB2._0;
-      tmp$34 = r1.pulledBatches === 1 && r1.pulledReport.applied === 3 && r2.pulledBatches === 0 && r2.pushedBatches === 0;
+      tmp$41 = r1.pulledBatches === 1 && r1.pulledReport.applied === 3 && r2.pulledBatches === 0 && r2.pushedBatches === 0;
     } else {
-      tmp$34 = false;
+      tmp$41 = false;
     }
   } else {
-    tmp$34 = false;
+    tmp$41 = false;
   }
-  assertTrue("Device B decrypts the WebDAV batch, converges, and repeated encrypted sync is idempotent", tmp$34 && Stdlib_Option.mapOr(eB.replayState.tasks.get("t-1"), "", t => t.title) === "Encrypted alpha updated" && Stdlib_Option.isSome(eB.replayState.tasks.get("t-2")), "encrypted Device B pull or idempotency mismatch");
+  assertTrue("Device B decrypts the WebDAV batch, converges, and repeated encrypted sync is idempotent", tmp$41 && Stdlib_Option.mapOr(eB.replayState.tasks.get("t-1"), "", t => t.title) === "Encrypted alpha updated" && Stdlib_Option.isSome(eB.replayState.tasks.get("t-2")), "encrypted Device B pull or idempotency mismatch");
   await SyncEngine.appendLocalOperation(eB, {
     TAG: "EntityUpdate",
     entityKind: "TaskEntity",
@@ -1055,25 +1239,25 @@ async function run() {
   });
   let match$14 = Stdlib_Option.flatMap(bBatchPaths[0], p => srv.files.get(p));
   let bBatchBlob = match$14 !== undefined ? match$14[0] : "";
-  let tmp$35 = false;
-  let tmp$36;
+  let tmp$42 = false;
+  let tmp$43;
   if (syncB3.TAG === "Ok") {
     let out$1 = syncB3._0;
-    tmp$36 = out$1.pushedBatches === 1 && out$1.pushedOperations === 1;
+    tmp$43 = out$1.pushedBatches === 1 && out$1.pushedOperations === 1;
   } else {
-    tmp$36 = false;
+    tmp$43 = false;
   }
-  if (tmp$36 && bBatchPaths.length === 1 && bBatchBlob.length > 0 && !bBatchBlob.includes("B encrypted edit")) {
-    let tmp$37;
+  if (tmp$43 && bBatchPaths.length === 1 && bBatchBlob.length > 0 && !bBatchBlob.includes("B encrypted edit")) {
+    let tmp$44;
     if (manifestAfterB3.TAG === "Ok") {
       let m$3 = manifestAfterB3._0;
-      tmp$37 = m$3.schemaVersion === (SyncTypes.currentSyncSchemaVersion + 1 | 0) && Primitive_object.equal(m$3.encryptionKeyId, "key-1") && m$3.batches.length === 2;
+      tmp$44 = m$3.schemaVersion === (SyncTypes.currentSyncSchemaVersion + 1 | 0) && Primitive_object.equal(m$3.encryptionKeyId, "key-1") && m$3.batches.length === 2;
     } else {
-      tmp$37 = false;
+      tmp$44 = false;
     }
-    tmp$35 = tmp$37;
+    tmp$42 = tmp$44;
   }
-  assertTrue("Coordinator preserves newer remote schemaVersion and keeps uploaded B batch encrypted", tmp$35 && Stdlib_Option.mapOr(eB.replayState.tasks.get("t-2"), "", t => t.title) === "B encrypted edit", "newer schema preservation or encrypted B upload mismatch");
+  assertTrue("Coordinator preserves newer remote schemaVersion and keeps uploaded B batch encrypted", tmp$42 && Stdlib_Option.mapOr(eB.replayState.tasks.get("t-2"), "", t => t.title) === "B encrypted edit", "newer schema preservation or encrypted B upload mismatch");
   let davC = Stdlib_Result.getOrThrow(WebDAVProvider.create({
     providerId: "webdav-e2ee",
     baseUrl: "https://dav.example.test",
@@ -1102,38 +1286,38 @@ async function run() {
       }
     });
   let providerStateC = await SyncStorage.loadProviderSyncState(sC, "webdav-e2ee");
-  let tmp$38 = false;
-  let tmp$39 = false;
-  let tmp$40;
+  let tmp$45 = false;
+  let tmp$46 = false;
+  let tmp$47;
   if (wrongSyncC.TAG === "Ok") {
-    tmp$40 = false;
+    tmp$47 = false;
   } else {
     let msg$1 = wrongSyncC._0.error;
-    tmp$40 = msg$1.TAG === "LockBusy" ? false : msg$1._0.includes("Decryption failed");
+    tmp$47 = msg$1.TAG === "LockBusy" ? false : msg$1._0.includes("Decryption failed");
   }
-  if (tmp$40 && eC.replayState.tasks.size === 0 && SyncCausality.VersionVector.get(eC.contiguousVector, idAEngine) === 0 && srv.files.size === fileCountBefore) {
-    let tmp$41;
-    tmp$41 = manifestAfterWrong.TAG === "Ok" ? manifestAfterWrong._0.revision === manifestRevBefore : false;
-    tmp$39 = tmp$41;
+  if (tmp$47 && eC.replayState.tasks.size === 0 && SyncCausality.VersionVector.get(eC.contiguousVector, idAEngine) === 0 && srv.files.size === fileCountBefore) {
+    let tmp$48;
+    tmp$48 = manifestAfterWrong.TAG === "Ok" ? manifestAfterWrong._0.revision === manifestRevBefore : false;
+    tmp$46 = tmp$48;
   }
-  if (tmp$39) {
-    let tmp$42;
+  if (tmp$46) {
+    let tmp$49;
     if (providerStateC.TAG === "Ok") {
       let ps = providerStateC._0;
       if (ps !== undefined && SyncCausality.VersionVector.get(ps.acknowledgedVector, idAEngine) === 0 && Stdlib_Option.isNone(ps.lastSuccessfulSync)) {
         let match$16 = ps.status;
-        let tmp$43;
-        tmp$43 = typeof match$16 === "object";
-        tmp$42 = tmp$43;
+        let tmp$50;
+        tmp$50 = typeof match$16 === "object";
+        tmp$49 = tmp$50;
       } else {
-        tmp$42 = false;
+        tmp$49 = false;
       }
     } else {
-      tmp$42 = false;
+      tmp$49 = false;
     }
-    tmp$38 = tmp$42;
+    tmp$45 = tmp$49;
   }
-  assertTrue("Wrong DEK fails cleanly without mutating local state, advancing sync metadata, or changing remote storage", tmp$38, "wrong-key sync failure safety violated");
+  assertTrue("Wrong DEK fails cleanly without mutating local state, advancing sync metadata, or changing remote storage", tmp$45, "wrong-key sync failure safety violated");
   Storage.close(match$7[0]);
   Storage.close(match$8[0]);
   Storage.close(sC);

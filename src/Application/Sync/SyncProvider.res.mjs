@@ -876,7 +876,7 @@ async function encodeEncryptedOperationBatchFromBatch(dek, keyId, batch, now) {
     };
   }
   let plainBlob = encodeOperationBatchJson(batch);
-  let err = await SyncCrypto.encrypt(dek, keyId, plainBlob, "takt-op-batch-v1");
+  let err = await SyncCrypto.encrypt(dek, keyId, plainBlob, "takt-op-batch-v1", undefined);
   if (err.TAG !== "Ok") {
     return {
       TAG: "Error",
@@ -923,7 +923,7 @@ async function decodeEncryptedOperationBatch(dek, raw) {
       _0: cryptoErrorToProviderError(err._0)
     };
   }
-  let err$1 = await SyncCrypto.decrypt(dek, err._0);
+  let err$1 = await SyncCrypto.decrypt(dek, err._0, undefined);
   if (err$1.TAG === "Ok") {
     return decodeOperationBatch(err$1._0);
   } else {
@@ -957,7 +957,7 @@ async function encodeEncryptedSnapshot(dek, keyId, snap, now) {
     };
   }
   let plainBlob = JSON.stringify(SyncCodecs.encodeSnapshot(snap));
-  let err = await SyncCrypto.encrypt(dek, keyId, plainBlob, "takt-snapshot-v1");
+  let err = await SyncCrypto.encrypt(dek, keyId, plainBlob, "takt-snapshot-v1", undefined);
   if (err.TAG !== "Ok") {
     return {
       TAG: "Error",
@@ -992,7 +992,7 @@ async function decodeEncryptedSnapshot(dek, raw) {
       _0: cryptoErrorToProviderError(err._0)
     };
   }
-  let err$1 = await SyncCrypto.decrypt(dek, err._0);
+  let err$1 = await SyncCrypto.decrypt(dek, err._0, undefined);
   if (err$1.TAG !== "Ok") {
     return {
       TAG: "Error",

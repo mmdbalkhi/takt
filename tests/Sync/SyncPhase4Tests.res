@@ -47,6 +47,13 @@ let makeTask = (~id: string, ~title: string): Types.task => {
   completedAt: None,
 }
 
+type runtimeCounters = {
+  random: ref<int>,
+  derive: ref<int>,
+  encrypt: ref<int>,
+  decrypt: ref<int>,
+}
+
 type mockServer = {
   files: Map.t<string, (string, string)>,
   collections: Set.t<string>,
@@ -233,11 +240,106 @@ let run = async () => {
       e1.keyId == "vault-key-1" &&
       e1.cipher == SyncCrypto.AES_256_GCM &&
       Option.isSome(e1.aadBase64) &&
+      SyncCrypto.defaultRuntime.base64DecodedLength(e1.nonceBase64) == 12 &&
+      SyncCrypto.defaultRuntime.base64DecodedLength(e1.ciphertextBase64) ==
+        SyncCrypto.defaultRuntime.base64DecodedLength(
+          SyncCrypto.defaultRuntime.utf8ToBase64(plaintext)->Result.getOrThrow,
+        ) +
+        16 &&
       e1.nonceBase64 != e2.nonceBase64 &&
       e1.ciphertextBase64 != e2.ciphertextBase64
     | _ => false
     },
     "nonce/ciphertext reuse or envelope metadata mismatch",
+  )
+
+  // 1b. Injected runtime adapter (RN-style) is used for every primitive and stays wire-compatible
+  let runtimeCounters: runtimeCounters = {
+    random: ref(0),
+    derive: ref(0),
+    encrypt: ref(0),
+    decrypt: ref(0),
+  }
+  let customRuntime: SyncCrypto.cryptoRuntime = {
+    isAvailable: () => SyncCrypto.defaultRuntime.isAvailable(),
+    getRandomBytes: n => {
+      runtimeCounters.random := runtimeCounters.random.contents + 1
+      SyncCrypto.defaultRuntime.getRandomBytes(n)
+    },
+    deriveKey: (~passphrase, ~saltBase64, ~iterations) => {
+      runtimeCounters.derive := runtimeCounters.derive.contents + 1
+      SyncCrypto.defaultRuntime.deriveKey(~passphrase, ~saltBase64, ~iterations)
+    },
+    aesGcmEncrypt: (~keyBase64, ~nonceBase64, ~plaintext, ~aad) => {
+      runtimeCounters.encrypt := runtimeCounters.encrypt.contents + 1
+      SyncCrypto.defaultRuntime.aesGcmEncrypt(~keyBase64, ~nonceBase64, ~plaintext, ~aad)
+    },
+    aesGcmDecrypt: (~keyBase64, ~nonceBase64, ~ciphertextBase64, ~aad) => {
+      runtimeCounters.decrypt := runtimeCounters.decrypt.contents + 1
+      SyncCrypto.defaultRuntime.aesGcmDecrypt(~keyBase64, ~nonceBase64, ~ciphertextBase64, ~aad)
+    },
+    base64DecodedLength: SyncCrypto.defaultRuntime.base64DecodedLength,
+    utf8ToBase64: SyncCrypto.defaultRuntime.utf8ToBase64,
+    base64ToUtf8: SyncCrypto.defaultRuntime.base64ToUtf8,
+  }
+  let fastKdf: SyncCrypto.kdfAlgorithm = SyncCrypto.PBKDF2_SHA256({iterations: 1000})
+  let customCreateRes = await SyncCrypto.createWrappedKey(
+    ~passphrase="injected runtime passphrase",
+    ~keyId="custom-key-1",
+    ~kdfAlgorithm=fastKdf,
+    ~runtime=customRuntime,
+  )
+  let customEnvRes = switch customCreateRes {
+  | Ok((d, _)) =>
+    await SyncCrypto.encrypt(
+      ~dek=d,
+      ~keyId="custom-key-1",
+      ~plaintext="injected runtime plaintext",
+      ~aad=Some("custom-aad"),
+      ~runtime=customRuntime,
+    )
+  | Error(e) => Error(e)
+  }
+  let customDek = switch customCreateRes {
+  | Ok((d, _)) => Some(d)
+  | Error(_) => None
+  }
+  let customUnlockRes = switch customCreateRes {
+  | Ok((_, w)) =>
+    await SyncCrypto.unlockWithPassphrase(
+      ~wrapped=w,
+      ~passphrase="injected runtime passphrase",
+      ~runtime=customRuntime,
+    )
+  | Error(e) => Error(e)
+  }
+  let customRoundTripRes = switch (customDek, customEnvRes) {
+  | (Some(d), Ok(e)) => await SyncCrypto.decrypt(~dek=d, ~envelope=e, ~runtime=customRuntime)
+  | (None, Ok(_)) => Error(SyncCrypto.DecryptionFailed("no custom DEK"))
+  | (_, Error(e)) => Error(e)
+  }
+  let defaultCrossDecryptRes = switch (customDek, customEnvRes) {
+  | (Some(d), Ok(e)) => await SyncCrypto.decrypt(~dek=d, ~envelope=e)
+  | (None, Ok(_)) => Error(SyncCrypto.DecryptionFailed("no custom DEK"))
+  | (_, Error(e)) => Error(e)
+  }
+  assertTrue(
+    "Injected crypto runtime adapter handles wrap/encrypt/decrypt/unlock and cross-decrypts with default WebCrypto",
+    Result.isOk(customCreateRes) &&
+    runtimeCounters.random.contents >= 3 &&
+    runtimeCounters.derive.contents >= 2 &&
+    runtimeCounters.encrypt.contents >= 2 &&
+    runtimeCounters.decrypt.contents >= 1 &&
+    switch (customUnlockRes, customRoundTripRes, defaultCrossDecryptRes) {
+    | (Ok(unlocked), Ok(pt1), Ok(pt2)) =>
+      switch customCreateRes {
+      | Ok((d, _)) =>
+        unlocked == d && pt1 == "injected runtime plaintext" && pt2 == "injected runtime plaintext"
+      | Error(_) => false
+      }
+    | _ => false
+    },
+    "injected runtime was bypassed or incompatible with default runtime",
   )
 
   // 2. Tamper detection (ciphertext, AAD, keyId, schema version, envelope version, cipher)
@@ -270,6 +372,16 @@ let run = async () => {
     await SyncCrypto.decrypt(~dek, ~envelope={...e, schemaVersion: e.schemaVersion + 1})
   | None => Error(SyncCrypto.DecryptionFailed("no envelope"))
   }
+  let tamperedProtocolRes = switch env1 {
+  | Some(e) =>
+    await SyncCrypto.decrypt(~dek, ~envelope={...e, protocolVersion: e.protocolVersion + 1})
+  | None => Error(SyncCrypto.DecryptionFailed("no envelope"))
+  }
+  let otherDek = (await SyncCrypto.generateDek())->Result.getOrThrow
+  let wrongKeyDecryptRes = switch env1 {
+  | Some(e) => await SyncCrypto.decrypt(~dek=otherDek, ~envelope=e)
+  | None => Error(SyncCrypto.DecryptionFailed("no envelope"))
+  }
   let unsupportedVersionRes = switch env1 {
   | Some(e) => await SyncCrypto.decrypt(~dek, ~envelope={...e, envelopeVersion: 99})
   | None => Error(SyncCrypto.DecryptionFailed("no envelope"))
@@ -279,9 +391,18 @@ let run = async () => {
   )
 
   assertTrue(
-    "Tampering ciphertext, AAD, keyId, or schema version fails AES-GCM authentication",
-    switch (tamperedCipherRes, tamperedAadRes, tamperedKeyIdRes, tamperedSchemaRes) {
+    "Tampering ciphertext, AAD header, keyId, protocol, or schema version fails AES-GCM authentication",
+    switch (
+      tamperedCipherRes,
+      tamperedAadRes,
+      tamperedKeyIdRes,
+      tamperedSchemaRes,
+      tamperedProtocolRes,
+      wrongKeyDecryptRes,
+    ) {
     | (
+        Error(SyncCrypto.DecryptionFailed(_)),
+        Error(SyncCrypto.DecryptionFailed(_)),
         Error(SyncCrypto.DecryptionFailed(_)),
         Error(SyncCrypto.DecryptionFailed(_)),
         Error(SyncCrypto.DecryptionFailed(_)),
@@ -303,7 +424,6 @@ let run = async () => {
   )
 
   // 3. KEK -> DEK hierarchy, wrong passphrase, and re-wrap without journal re-encryption
-  let fastKdf: SyncCrypto.kdfAlgorithm = SyncCrypto.PBKDF2_SHA256({iterations: 1000})
   let createRes = await SyncCrypto.createWrappedKey(
     ~passphrase="correct horse battery staple",
     ~keyId="key-1",
@@ -324,6 +444,22 @@ let run = async () => {
   let unlockRes = switch wrapped1 {
   | Some(w) =>
     await SyncCrypto.unlockWithPassphrase(~wrapped=w, ~passphrase="correct horse battery staple")
+  | None => Error(SyncCrypto.InvalidPassphraseOrKey)
+  }
+  let tamperedWrapUnlockRes = switch wrapped1 {
+  | Some(w) =>
+    await SyncCrypto.unlockWithPassphrase(
+      ~wrapped={...w, wrappedDekBase64: flipFirstBase64Char(w.wrappedDekBase64)},
+      ~passphrase="correct horse battery staple",
+    )
+  | None => Error(SyncCrypto.InvalidPassphraseOrKey)
+  }
+  let tamperedWrapKeyIdRes = switch wrapped1 {
+  | Some(w) =>
+    await SyncCrypto.unlockWithPassphrase(
+      ~wrapped={...w, keyId: "key-tampered"},
+      ~passphrase="correct horse battery staple",
+    )
   | None => Error(SyncCrypto.InvalidPassphraseOrKey)
   }
   let journalPlaintext = "{\"title\":\"Journal entry encrypted once\"}"
@@ -380,9 +516,17 @@ let run = async () => {
   assertTrue(
     "KEK->DEK wrap unlocks with the right passphrase and rejects the wrong passphrase",
     Result.isOk(createRes) &&
-    switch (wrapped1, createdDek, wrongUnlockRes, unlockRes) {
-    | (Some(w), Some(d), Error(SyncCrypto.InvalidPassphraseOrKey), Ok(unlocked)) =>
+    switch (wrapped1, createdDek, wrongUnlockRes, unlockRes, tamperedWrapUnlockRes, tamperedWrapKeyIdRes) {
+    | (
+        Some(w),
+        Some(d),
+        Error(SyncCrypto.InvalidPassphraseOrKey),
+        Ok(unlocked),
+        Error(SyncCrypto.InvalidPassphraseOrKey),
+        Error(SyncCrypto.InvalidPassphraseOrKey),
+      ) =>
       w.keyId == "key-1" &&
+      w.wrapAlgorithm == SyncCrypto.AES_256_GCM &&
       w.kdfParams.algorithm == fastKdf &&
       w.kdfParams.saltBase64 != "" &&
       w.nonceBase64 != "" &&
@@ -436,6 +580,19 @@ let run = async () => {
   }
   let restoreRes = switch rk1 {
   | Some(rk) => await SyncCrypto.restoreDekWithRecoveryKey(~secretBase64=rk1Secret, ~descriptor=rk.descriptor)
+  | None => Error(SyncCrypto.InvalidPassphraseOrKey)
+  }
+  let importedRkRes = switch rk1 {
+  | Some(rk) => SyncCrypto.importRecoveryKey(~secretBase64=rk1Secret, ~descriptor=rk.descriptor)
+  | None => Error(SyncCrypto.InvalidPassphraseOrKey)
+  }
+  let importedRestoreRes = switch importedRkRes {
+  | Ok(imported) => await SyncCrypto.restoreDekFromRecoveryKey(~recoveryKey=imported)
+  | Error(e) => Error(e)
+  }
+  let badImportRes = switch rk1 {
+  | Some(rk) =>
+    SyncCrypto.importRecoveryKey(~secretBase64="AAAA", ~descriptor=rk.descriptor)
   | None => Error(SyncCrypto.InvalidPassphraseOrKey)
   }
   let wrongRestoreRes = switch rk1 {
@@ -504,18 +661,40 @@ let run = async () => {
   }
 
   assertTrue(
-    "Recovery key generation/export restores the exact DEK and rejects wrong or tampered material",
-    switch (rk1, createdDek, restoreRes, wrongRestoreRes, tamperedDescriptorRes) {
-    | (Some(rk), Some(d), Ok(restored), Error(SyncCrypto.InvalidPassphraseOrKey), Error(SyncCrypto.InvalidPassphraseOrKey)) =>
+    "Recovery key generation/export/import restores the exact DEK and rejects wrong or tampered material",
+    switch (
+      rk1,
+      createdDek,
+      restoreRes,
+      importedRkRes,
+      importedRestoreRes,
+      badImportRes,
+      wrongRestoreRes,
+      tamperedDescriptorRes,
+    ) {
+    | (
+        Some(rk),
+        Some(d),
+        Ok(restored),
+        Ok(imported),
+        Ok(importedRestored),
+        Error(SyncCrypto.InvalidPassphraseOrKey),
+        Error(SyncCrypto.InvalidPassphraseOrKey),
+        Error(SyncCrypto.InvalidPassphraseOrKey),
+      ) =>
       rk.keyId == "rec-1" &&
       rk.createdAt == 1000.0 &&
       Option.isNone(rk.rotatedFromKeyId) &&
+      rk.descriptor.wrapAlgorithm == SyncCrypto.AES_256_GCM &&
       rk.secretBase64 != "" &&
       rk.secretBase64 != d &&
       rk.descriptor.wrappedDekBase64 != "" &&
       rk.descriptor.nonceBase64 != "" &&
       rk1Secret == rk.secretBase64 &&
-      restored == d
+      restored == d &&
+      importedRestored == d &&
+      imported.secretBase64 == rk1Secret &&
+      imported.descriptor.keyId == "rec-1"
     | _ => false
     },
     "recovery key restore or rejection failed",
