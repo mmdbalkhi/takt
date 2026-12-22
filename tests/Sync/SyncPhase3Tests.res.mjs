@@ -328,15 +328,15 @@ function createTaskPayload(entityId, title) {
 async function run() {
   passed.contents = 0;
   failed.contents = 0;
-  let insecureNonLoopback = WebDAVProvider.create(makeCfg("bad-http", "http://dav.example.test", undefined, undefined), undefined);
-  let loopbackHttp = WebDAVProvider.create(makeCfg("local-dav", "http://127.0.0.1:8080", undefined, undefined), undefined);
-  let validHttps = WebDAVProvider.create(makeCfg("https-dav", undefined, undefined, undefined), undefined);
-  let testOverride = WebDAVProvider.create(makeCfg("test-http", "http://dav.example.test", undefined, true), undefined);
+  let insecureNonLoopback = WebDAVProvider.create(makeCfg("bad-http", "http://dav.example.test", undefined, undefined), undefined, undefined);
+  let loopbackHttp = WebDAVProvider.create(makeCfg("local-dav", "http://127.0.0.1:8080", undefined, undefined), undefined, undefined);
+  let validHttps = WebDAVProvider.create(makeCfg("https-dav", undefined, undefined, undefined), undefined, undefined);
+  let testOverride = WebDAVProvider.create(makeCfg("test-http", "http://dav.example.test", undefined, true), undefined, undefined);
   assertTrue("WebDAVProvider enforces HTTPS outside loopback unless test override is enabled", Stdlib_Result.isError(insecureNonLoopback) && Stdlib_Result.isOk(loopbackHttp) && Stdlib_Result.isOk(validHttps) && Stdlib_Result.isOk(testOverride), "HTTPS validation mismatch");
   let layoutOk = WebDAVProvider.WebDAVLayout.normalizeRoot("") === "/takt" && WebDAVProvider.WebDAVLayout.normalizeRoot("takt/") === "/takt" && WebDAVProvider.WebDAVLayout.manifestPath("/takt") === "/takt/manifest.enc" && WebDAVProvider.WebDAVLayout.manifestPath("/") === "/manifest.enc" && WebDAVProvider.WebDAVLayout.operationsDir("/") === "/operations" && WebDAVProvider.WebDAVLayout.snapshotsDir("/") === "/snapshots";
   assertTrue("WebDAVLayout normalizes roots and avoids double slashes", layoutOk, "layout path mismatch");
   let srvCond = makeMockServer("StrongEtag");
-  let davCond = Stdlib_Result.getOrThrow(WebDAVProvider.create(makeCfg("dav-cond", undefined, undefined, undefined), makeTransport(srvCond)), undefined);
+  let davCond = Stdlib_Result.getOrThrow(WebDAVProvider.create(makeCfg("dav-cond", undefined, undefined, undefined), makeTransport(srvCond), undefined), undefined);
   let condEmpty = await WebDAVProvider.pullManifest(davCond);
   let condCreate = await WebDAVProvider.pushManifest(davCond, {
     payload: makeManifest(1),
@@ -420,8 +420,8 @@ async function run() {
   }
   assertTrue("Manifest discovery returns None then Some; If-None-Match create and If-Match update succeed while stale ETag conflicts", tmp, "manifest discovery or conditional write mismatch");
   let srvReject = makeMockServer("RejectConditionalHeaders");
-  let davRejectAbort = Stdlib_Result.getOrThrow(WebDAVProvider.create(makeCfg("dav-reject-abort", undefined, "AbortOnMissingEtag", undefined), makeTransport(srvReject)), undefined);
-  let davRejectVerify = Stdlib_Result.getOrThrow(WebDAVProvider.create(makeCfg("dav-reject-verify", undefined, "VerifyThenWrite", undefined), makeTransport(srvReject)), undefined);
+  let davRejectAbort = Stdlib_Result.getOrThrow(WebDAVProvider.create(makeCfg("dav-reject-abort", undefined, "AbortOnMissingEtag", undefined), makeTransport(srvReject), undefined), undefined);
+  let davRejectVerify = Stdlib_Result.getOrThrow(WebDAVProvider.create(makeCfg("dav-reject-verify", undefined, "VerifyThenWrite", undefined), makeTransport(srvReject), undefined), undefined);
   let rejectAbortCreate = await WebDAVProvider.pushManifest(davRejectAbort, {
     payload: makeManifest(1),
     expectedRevision: undefined,
@@ -513,7 +513,7 @@ async function run() {
   }
   assertTrue("Unsafe manifest IDs are rejected before any WebDAV path is built", tmp$5, "unsafe path segment was not rejected");
   let srvSnap = makeMockServer("StrongEtag");
-  let davSnap = Stdlib_Result.getOrThrow(WebDAVProvider.create(makeCfg("dav-snap", undefined, undefined, undefined), makeTransport(srvSnap)), undefined);
+  let davSnap = Stdlib_Result.getOrThrow(WebDAVProvider.create(makeCfg("dav-snap", undefined, undefined, undefined), makeTransport(srvSnap), undefined), undefined);
   let snapBlob = "snapshot-bytes-v1";
   let snapRef_coveredVector = SyncCausality.VersionVector.empty();
   let snapRef_byteLength = snapBlob.length;
@@ -550,7 +550,7 @@ async function run() {
   }
   assertTrue("Immutable snapshot upload is idempotent and refuses to overwrite divergent existing bytes", tmp$7 && snapStillCorrupt, "immutable snapshot upload mismatch");
   let srv1 = makeMockServer("StrongEtag");
-  let dav1 = Stdlib_Result.getOrThrow(WebDAVProvider.create(makeCfg("webdav-main", undefined, undefined, undefined), makeTransport(srv1)), undefined);
+  let dav1 = Stdlib_Result.getOrThrow(WebDAVProvider.create(makeCfg("webdav-main", undefined, undefined, undefined), makeTransport(srv1), undefined), undefined);
   let match = await openEngine("yatl_p3_a", devAUuid);
   let idA = match[2];
   let eA = match[1];
@@ -659,7 +659,7 @@ async function run() {
     tmp$11 = false;
   }
   assertTrue("Initial sync uploads 3 ops in ONE immutable batch under /takt/operations/<dev>/ and creates /takt/manifest.enc with Basic Auth", tmp$11 && hasBasicAuth && batchFilePaths.length === 1 && manifestExists && usedIfNoneMatch, "initial WebDAV push layout or batching mismatch");
-  let dav1B = Stdlib_Result.getOrThrow(WebDAVProvider.create(makeCfg("webdav-main", undefined, undefined, undefined), makeTransport(srv1)), undefined);
+  let dav1B = Stdlib_Result.getOrThrow(WebDAVProvider.create(makeCfg("webdav-main", undefined, undefined, undefined), makeTransport(srv1), undefined), undefined);
   let coordB = SyncCoordinator.create(eB);
   SyncCoordinator.registerProvider(coordB, WebDAVProvider.asAdapter(dav1B));
   let syncB1 = await SyncCoordinator.syncProvider(coordB, "webdav-main", 1020.0, undefined, undefined, undefined);
@@ -799,8 +799,8 @@ async function run() {
   }
   assertTrue("If-Match ETag conflict triggers PreconditionFailed retry and succeeds without clobbering", tmp$13, "ETag conflict retry failed");
   let srvNoEtag = makeMockServer("NoEtag");
-  let davAbort = Stdlib_Result.getOrThrow(WebDAVProvider.create(makeCfg("dav-abort", undefined, "AbortOnMissingEtag", undefined), makeTransport(srvNoEtag)), undefined);
-  let davVerify = Stdlib_Result.getOrThrow(WebDAVProvider.create(makeCfg("dav-verify", undefined, "VerifyThenWrite", undefined), makeTransport(srvNoEtag)), undefined);
+  let davAbort = Stdlib_Result.getOrThrow(WebDAVProvider.create(makeCfg("dav-abort", undefined, "AbortOnMissingEtag", undefined), makeTransport(srvNoEtag), undefined), undefined);
+  let davVerify = Stdlib_Result.getOrThrow(WebDAVProvider.create(makeCfg("dav-verify", undefined, "VerifyThenWrite", undefined), makeTransport(srvNoEtag), undefined), undefined);
   let initialManifest = makeManifest(1);
   srvNoEtag.files.set("/takt/manifest.enc", [
     SyncProvider.encodeManifest(initialManifest),
@@ -879,8 +879,8 @@ async function run() {
   let srvAuthFail = makeMockServer("StrongEtag");
   srvAuthFail.forcedStatus = 401;
   let srvHealthy = makeMockServer("StrongEtag");
-  let davFail = Stdlib_Result.getOrThrow(WebDAVProvider.create(makeCfg("provider-auth-fail", undefined, undefined, undefined), makeTransport(srvAuthFail)), undefined);
-  let davHealthy = Stdlib_Result.getOrThrow(WebDAVProvider.create(makeCfg("provider-healthy", undefined, undefined, undefined), makeTransport(srvHealthy)), undefined);
+  let davFail = Stdlib_Result.getOrThrow(WebDAVProvider.create(makeCfg("provider-auth-fail", undefined, undefined, undefined), makeTransport(srvAuthFail), undefined), undefined);
+  let davHealthy = Stdlib_Result.getOrThrow(WebDAVProvider.create(makeCfg("provider-healthy", undefined, undefined, undefined), makeTransport(srvHealthy), undefined), undefined);
   let coordMulti = SyncCoordinator.create(eA);
   SyncCoordinator.registerProvider(coordMulti, WebDAVProvider.asAdapter(davFail));
   SyncCoordinator.registerProvider(coordMulti, WebDAVProvider.asAdapter(davHealthy));
@@ -894,7 +894,7 @@ async function run() {
   ), "multi-provider fault isolation failed");
   let srvDrop = makeMockServer("StrongEtag");
   srvDrop.failOnBatchPut = true;
-  let davDrop = Stdlib_Result.getOrThrow(WebDAVProvider.create(makeCfg("provider-drop", undefined, undefined, undefined), makeTransport(srvDrop)), undefined);
+  let davDrop = Stdlib_Result.getOrThrow(WebDAVProvider.create(makeCfg("provider-drop", undefined, undefined, undefined), makeTransport(srvDrop), undefined), undefined);
   SyncCoordinator.registerProvider(coordMulti, WebDAVProvider.asAdapter(davDrop));
   let dropFail = await SyncCoordinator.syncProvider(coordMulti, "provider-drop", 3100.0, undefined, undefined, undefined);
   let opsAfterDrop = Stdlib_Result.getOr(await SyncStorage.loadAllOperations(sA), []).length;
@@ -912,7 +912,7 @@ async function run() {
   assertTrue("Failed batch push keeps local journal intact and retry advances acknowledgedVector", tmp$19, "failed push retry safety violated");
   let srvPartial = makeMockServer("StrongEtag");
   srvPartial.failBatchPutAfter = 1;
-  let davPartial = Stdlib_Result.getOrThrow(WebDAVProvider.create(makeCfg("provider-partial", undefined, undefined, undefined), makeTransport(srvPartial)), undefined);
+  let davPartial = Stdlib_Result.getOrThrow(WebDAVProvider.create(makeCfg("provider-partial", undefined, undefined, undefined), makeTransport(srvPartial), undefined), undefined);
   let match$7 = await openEngine("yatl_p3_partial", devAUuid);
   let idP = match$7[2];
   let eP = match$7[1];

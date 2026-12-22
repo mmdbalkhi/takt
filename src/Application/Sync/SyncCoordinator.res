@@ -28,10 +28,7 @@ type providerSyncFailure = {
 
 // Optional client-side encryption boundary for uploaded/downloaded batches.
 // When omitted, the legacy plaintext Phase 1-3 path remains available.
-type encryptionConfig = {
-  dek: SyncCrypto.dek,
-  keyId: string,
-}
+type encryptionConfig = SyncProvider.encryptionConfig
 
 type t = {
   engine: SyncEngine.t,

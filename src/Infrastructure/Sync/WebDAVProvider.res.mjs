@@ -196,12 +196,14 @@ function validateConfig(cfg) {
   }
 }
 
-function create(config, transportOpt) {
+function create(config, transportOpt, encryptionOpt) {
   let transport = transportOpt !== undefined ? transportOpt : fetchTransport;
+  let encryption = encryptionOpt !== undefined ? Primitive_option.valFromOption(encryptionOpt) : undefined;
   return Stdlib_Result.map(validateConfig(config), clean => ({
     config: clean,
     transport: transport,
-    authHeader: encodeBasicAuth(clean.username, clean.password)
+    authHeader: encodeBasicAuth(clean.username, clean.password),
+    encryption: encryption
   }));
 }
 
@@ -433,17 +435,19 @@ async function pullManifest(provider) {
       TAG: "Ok",
       _0: undefined
     };
-  } else if (res.status >= 200 && res.status < 300) {
-    return Stdlib_Result.map(SyncProvider.decodeManifest(res.body), manifest => ({
-      manifest: manifest,
-      etag: getHeader(res, "etag")
-    }));
-  } else {
+  }
+  if (!(res.status >= 200 && res.status < 300)) {
     return {
       TAG: "Error",
       _0: mapStatusError(res.status, res)
     };
   }
+  let enc = provider.encryption;
+  let decoded = enc !== undefined ? await SyncProvider.decodeEncryptedManifest(enc.dek, res.body) : SyncProvider.decodeManifest(res.body);
+  return Stdlib_Result.map(decoded, manifest => ({
+    manifest: manifest,
+    etag: getHeader(res, "etag")
+  }));
 }
 
 async function pushManifestWithVerifyFallback(provider, path, encodedBody, write) {
@@ -518,7 +522,21 @@ async function pushManifest(provider, write) {
     };
   }
   let path = manifestPath(provider.config.rootPath);
-  let encodedBody = SyncProvider.encodeManifest(write.payload);
+  let enc = provider.encryption;
+  let encodedBodyRes = enc !== undefined ? await SyncProvider.encodeEncryptedManifest(enc.dek, enc.keyId, write.payload) : ({
+      TAG: "Ok",
+      _0: SyncProvider.encodeManifest(write.payload)
+    });
+  if (encodedBodyRes.TAG !== "Ok") {
+    return {
+      TAG: "Error",
+      _0: {
+        TAG: "CorruptPayload",
+        _0: encodedBodyRes._0
+      }
+    };
+  }
+  let encodedBody = encodedBodyRes._0;
   let expectedEtag = write.ifMatchEtag;
   if (expectedEtag !== undefined) {
     let e$1 = await send(provider, "PUT", path, [

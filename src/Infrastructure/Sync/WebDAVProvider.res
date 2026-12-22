@@ -193,13 +193,19 @@ type t = {
   config: webdavConfig,
   transport: transport,
   authHeader: string,
+  encryption: option<SyncProvider.encryptionConfig>,
 }
 
-let create = (~config: webdavConfig, ~transport: transport=fetchTransport): result<t, string> =>
+let create = (
+  ~config: webdavConfig,
+  ~transport: transport=fetchTransport,
+  ~encryption: option<SyncProvider.encryptionConfig>=None,
+): result<t, string> =>
   validateConfig(config)->Result.map(clean => {
     config: clean,
     transport,
     authHeader: encodeBasicAuth(clean.username, clean.password),
+    encryption,
   })
 
 let makeHeaders = (provider: t, ~extra: array<(string, string)>=[]): dict<string> => {
@@ -347,7 +353,11 @@ let pullManifest = async (provider: t): result<option<SyncProvider.manifestEnvel
     if res.status == 404 {
       Ok(None)
     } else if res.status >= 200 && res.status < 300 {
-      SyncProvider.decodeManifest(res.body)->Result.map(manifest => {
+      let decoded = switch provider.encryption {
+      | Some(enc) => await SyncProvider.decodeEncryptedManifest(~dek=enc.dek, ~raw=res.body)
+      | None => SyncProvider.decodeManifest(res.body)
+      }
+      decoded->Result.map(manifest => {
         let envelope: SyncProvider.manifestEnvelope = {
           manifest,
           etag: getHeader(res, "etag"),
@@ -428,44 +438,25 @@ let pushManifest = async (
   | Error(e) => Error(e)
   | Ok() =>
     let path = WebDAVLayout.manifestPath(~rootPath=provider.config.rootPath)
-    let encodedBody = SyncProvider.encodeManifest(write.payload)
-
-    switch write.ifMatchEtag {
-    | Some(expectedEtag) =>
-      switch await send(
-        provider,
-        ~method=PUT,
-        ~path,
-        ~extraHeaders=[("Content-Type", "application/json"), ("If-Match", expectedEtag)],
-        ~body=Some(encodedBody),
-      ) {
-      | Error(e) => Error(e)
-      | Ok(res) =>
-        if res.status >= 200 && res.status < 300 {
-          Ok({manifest: write.payload, etag: getHeader(res, "etag")})
-        } else if res.status == 412 {
-          let actual = getHeader(res, "etag")
-          Error(SyncProvider.PreconditionFailed({expectedEtag, actualEtag: actual}))
-        } else if res.status == 400 || res.status == 501 {
-          // Server explicitly rejected If-Match conditional header: apply configured fallback.
-          await pushManifestWithVerifyFallback(provider, ~path, ~encodedBody, ~write)
-        } else {
-          Error(mapStatusError(res.status, res))
-        }
-      }
-    | None =>
-      // No ETag provided: either initial manifest creation OR server lacked ETag on pull.
-      switch write.expectedRevision {
-      | Some(_) =>
-        // Remote manifest existed without an ETag -> apply explicit fallback policy.
-        await pushManifestWithVerifyFallback(provider, ~path, ~encodedBody, ~write)
-      | None =>
-        // Initial creation: guard with If-None-Match: * so concurrent first writers never clobber.
+    let encodedBodyRes = switch provider.encryption {
+    | Some(enc) =>
+      await SyncProvider.encodeEncryptedManifest(
+        ~dek=enc.dek,
+        ~keyId=enc.keyId,
+        ~manifest=write.payload,
+      )
+    | None => Ok(SyncProvider.encodeManifest(write.payload))
+    }
+    switch encodedBodyRes {
+    | Error(msg) => Error(SyncProvider.CorruptPayload(msg))
+    | Ok(encodedBody) =>
+      switch write.ifMatchEtag {
+      | Some(expectedEtag) =>
         switch await send(
           provider,
           ~method=PUT,
           ~path,
-          ~extraHeaders=[("Content-Type", "application/json"), ("If-None-Match", "*")],
+          ~extraHeaders=[("Content-Type", "application/json"), ("If-Match", expectedEtag)],
           ~body=Some(encodedBody),
         ) {
         | Error(e) => Error(e)
@@ -473,11 +464,41 @@ let pushManifest = async (
           if res.status >= 200 && res.status < 300 {
             Ok({manifest: write.payload, etag: getHeader(res, "etag")})
           } else if res.status == 412 {
-            Error(SyncProvider.PreconditionFailed({expectedEtag: "*", actualEtag: getHeader(res, "etag")}))
+            let actual = getHeader(res, "etag")
+            Error(SyncProvider.PreconditionFailed({expectedEtag, actualEtag: actual}))
           } else if res.status == 400 || res.status == 501 {
+            // Server explicitly rejected If-Match conditional header: apply configured fallback.
             await pushManifestWithVerifyFallback(provider, ~path, ~encodedBody, ~write)
           } else {
             Error(mapStatusError(res.status, res))
+          }
+        }
+      | None =>
+        // No ETag provided: either initial manifest creation OR server lacked ETag on pull.
+        switch write.expectedRevision {
+        | Some(_) =>
+          // Remote manifest existed without an ETag -> apply explicit fallback policy.
+          await pushManifestWithVerifyFallback(provider, ~path, ~encodedBody, ~write)
+        | None =>
+          // Initial creation: guard with If-None-Match: * so concurrent first writers never clobber.
+          switch await send(
+            provider,
+            ~method=PUT,
+            ~path,
+            ~extraHeaders=[("Content-Type", "application/json"), ("If-None-Match", "*")],
+            ~body=Some(encodedBody),
+          ) {
+          | Error(e) => Error(e)
+          | Ok(res) =>
+            if res.status >= 200 && res.status < 300 {
+              Ok({manifest: write.payload, etag: getHeader(res, "etag")})
+            } else if res.status == 412 {
+              Error(SyncProvider.PreconditionFailed({expectedEtag: "*", actualEtag: getHeader(res, "etag")}))
+            } else if res.status == 400 || res.status == 501 {
+              await pushManifestWithVerifyFallback(provider, ~path, ~encodedBody, ~write)
+            } else {
+              Error(mapStatusError(res.status, res))
+            }
           }
         }
       }

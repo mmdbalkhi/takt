@@ -918,7 +918,7 @@ async function run() {
     requireHttps: true,
     allowInsecureHttpForTests: false,
     conditionalUpdateFallback: "AbortOnMissingEtag"
-  }, makeTransport(retrySrv)), undefined);
+  }, makeTransport(retrySrv), undefined), undefined);
   let firstPushRes = await WebDAVProvider.pushBatch(retryDav, encBatchRef, encBatchBlob);
   let secondPushRes = await WebDAVProvider.pushBatch(retryDav, encBatchRef2, encBatchBlob2);
   let retryBatchPath = `/takt/operations/` + devAUuid + `/` + encBatchRef.batchId + `.enc`;
@@ -1198,7 +1198,7 @@ async function run() {
     requireHttps: true,
     allowInsecureHttpForTests: false,
     conditionalUpdateFallback: "AbortOnMissingEtag"
-  }, makeTransport(srv)), undefined);
+  }, makeTransport(srv), undefined), undefined);
   let match$8 = await openEngine("yatl_p4_a", devAUuid);
   let idAEngine = match$8[2];
   let eA = match$8[1];
@@ -1300,7 +1300,7 @@ async function run() {
     requireHttps: true,
     allowInsecureHttpForTests: false,
     conditionalUpdateFallback: "AbortOnMissingEtag"
-  }, makeTransport(srv)), undefined);
+  }, makeTransport(srv), undefined), undefined);
   let coordB = SyncCoordinator.create(eB);
   SyncCoordinator.registerProvider(coordB, WebDAVProvider.asAdapter(davB));
   let syncB1 = await SyncCoordinator.syncProvider(coordB, "webdav-e2ee", 4020.0, undefined, undefined, Primitive_option.some(encConfig));
@@ -1430,7 +1430,7 @@ async function run() {
     requireHttps: true,
     allowInsecureHttpForTests: false,
     conditionalUpdateFallback: "AbortOnMissingEtag"
-  }, makeTransport(srv)), undefined);
+  }, makeTransport(srv), undefined), undefined);
   let coordC = SyncCoordinator.create(eC);
   SyncCoordinator.registerProvider(coordC, WebDAVProvider.asAdapter(davC));
   let manifestRevBefore;
@@ -1513,7 +1513,7 @@ async function run() {
     requireHttps: true,
     allowInsecureHttpForTests: false,
     conditionalUpdateFallback: "AbortOnMissingEtag"
-  }, flakyRetryTransport), undefined);
+  }, flakyRetryTransport, undefined), undefined);
   let match$18 = await openEngine("yatl_p4_retry_coord", devCUuid);
   let eRetry = match$18[1];
   await SyncEngine.appendLocalOperation(eRetry, {

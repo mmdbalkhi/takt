@@ -114,6 +114,12 @@ type manifestEnvelope = {
 // Opaque payload bytes/string (encrypted JSON envelope in Phase 4).
 type opaqueBlob = string
 
+// Optional client-side encryption boundary for manifests, batches, and snapshots.
+type encryptionConfig = {
+  dek: SyncCrypto.dek,
+  keyId: string,
+}
+
 // Decoded immutable batch envelope; unknown future top-level fields are retained
 // so a newer client's batch can be re-encoded without silently dropping them.
 type operationBatch = {
