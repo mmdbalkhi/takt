@@ -16,6 +16,7 @@ type localhostConfig = {
   allowedOrigins: array<string>,
   scopedToken: string,
   enablePnaHeader: bool, // Access-Control-Allow-Private-Network: true
+  maxRequestBytes: int, // Reject requests whose body exceeds this limit
 }
 
 let isLoopbackHost = (url: string): bool => {
@@ -41,6 +42,8 @@ let validateLocalhostConfig = (cfg: localhostConfig): result<localhostConfig, st
     Error("LocalhostProvider requires a non-empty scoped token.")
   } else if Array.length(cfg.allowedOrigins) == 0 {
     Error("LocalhostProvider requires at least one explicitly allowed origin.")
+  } else if cfg.allowedOrigins->Array.some(o => String.trim(o) == "*" || String.length(String.trim(o)) == 0) {
+    Error("LocalhostProvider allowedOrigins must not contain '*' or empty entries.")
   } else {
     Ok(cfg)
   }

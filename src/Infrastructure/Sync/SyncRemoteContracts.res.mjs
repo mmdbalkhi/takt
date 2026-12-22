@@ -22,6 +22,11 @@ function validateLocalhostConfig(cfg) {
         TAG: "Error",
         _0: "LocalhostProvider requires at least one explicitly allowed origin."
       };
+    } else if (cfg.allowedOrigins.some(o => o.trim() === "*" ? true : o.trim().length === 0)) {
+      return {
+        TAG: "Error",
+        _0: "LocalhostProvider allowedOrigins must not contain '*' or empty entries."
+      };
     } else {
       return {
         TAG: "Ok",

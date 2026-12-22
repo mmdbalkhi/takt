@@ -407,6 +407,7 @@ let runPure = () => {
         allowedOrigins: ["https://www.mmdbalkhi.ir"],
         scopedToken: "tok-123",
         enablePnaHeader: true,
+        maxRequestBytes: 1024 * 1024,
       }),
     ) &&
     Result.isError(
@@ -416,6 +417,7 @@ let runPure = () => {
         allowedOrigins: ["https://www.mmdbalkhi.ir"],
         scopedToken: "tok-123",
         enablePnaHeader: true,
+        maxRequestBytes: 1024 * 1024,
       }),
     ) &&
     Result.isError(
@@ -425,6 +427,7 @@ let runPure = () => {
         allowedOrigins: ["https://www.mmdbalkhi.ir"],
         scopedToken: "tok-123",
         enablePnaHeader: false,
+        maxRequestBytes: 1024 * 1024,
       }),
     ),
     "localhost validation failed",

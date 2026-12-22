@@ -359,19 +359,22 @@ function runPure() {
     baseUrl: "http://127.0.0.1:4190",
     allowedOrigins: ["https://www.mmdbalkhi.ir"],
     scopedToken: "tok-123",
-    enablePnaHeader: true
+    enablePnaHeader: true,
+    maxRequestBytes: 1048576
   })) && Stdlib_Result.isError(SyncRemoteContracts.validateLocalhostConfig({
     providerId: "bad",
     baseUrl: "http://0.0.0.0:4190",
     allowedOrigins: ["https://www.mmdbalkhi.ir"],
     scopedToken: "tok-123",
-    enablePnaHeader: true
+    enablePnaHeader: true,
+    maxRequestBytes: 1048576
   })) && Stdlib_Result.isError(SyncRemoteContracts.validateLocalhostConfig({
     providerId: "bad2",
     baseUrl: "https://example.com",
     allowedOrigins: ["https://www.mmdbalkhi.ir"],
     scopedToken: "tok-123",
-    enablePnaHeader: false
+    enablePnaHeader: false,
+    maxRequestBytes: 1048576
   })), "localhost validation failed");
 }
 
