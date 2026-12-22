@@ -6,6 +6,7 @@ import { run as runSyncPhase2Tests } from './Sync/SyncPhase2Tests.res.mjs';
 import { run as runSyncPhase3Tests } from './Sync/SyncPhase3Tests.res.mjs';
 import { run as runSyncPhase4Tests } from './Sync/SyncPhase4Tests.res.mjs';
 import { run as runLocalMutationTests } from './Sync/LocalMutationTests.res.mjs';
+import { run as runSyncPhase6Tests } from './Sync/SyncPhase6Tests.res.mjs';
 
 console.log('--- yatl Domain Tests ---');
 const domainRes = runDomainTests();
@@ -28,10 +29,13 @@ const sync4Res = await runSyncPhase4Tests();
 console.log('\n--- yatl App Local Mutation Journal Tests ---');
 const localMutationRes = await runLocalMutationTests();
 
+console.log('\n--- yatl Sync Phase 6 Tests ---');
+const sync6Res = await runSyncPhase6Tests();
+
 const totalPassed =
-  domainRes.passed + storageRes.passed + sync1Res.passed + sync2Res.passed + sync3Res.passed + sync4Res.passed + localMutationRes.passed;
+  domainRes.passed + storageRes.passed + sync1Res.passed + sync2Res.passed + sync3Res.passed + sync4Res.passed + localMutationRes.passed + sync6Res.passed;
 const totalFailed =
-  domainRes.failed + storageRes.failed + sync1Res.failed + sync2Res.failed + sync3Res.failed + sync4Res.failed + localMutationRes.failed;
+  domainRes.failed + storageRes.failed + sync1Res.failed + sync2Res.failed + sync3Res.failed + sync4Res.failed + localMutationRes.failed + sync6Res.failed;
 
 console.log(`\nSummary: ${totalPassed} passed, ${totalFailed} failed`);
 if (totalFailed > 0) {
