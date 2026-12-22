@@ -1,0 +1,45 @@
+#+TITLE: Changelog
+
+* Unreleased
+
+- sync: add encrypted backup restore and local snapshots (~071aa14~)
+- sync: add conflict inspection and resolution module (~400aa8c~)
+- sync: add sync settings vault lifecycle and status module (~654361a~)
+- sync: wire encrypted manifests through WebDAV provider and coordinator (~f1ee6e1~)
+- sync: cover app mutation journal writes with integration tests (~ba9dfec~)
+
+  Verify task/project create, field-level update, position reorder, date
+  move, tombstone delete, project unlink, and replay equality against
+  materialized IndexedDB rows.
+
+- sync: route app task and project mutations through local journal (~bcedbe8~)
+
+  Replace direct Storage task/project writers in App.res with
+  LocalMutations so creates, edits, deletes, date moves, reorders,
+  cascade shifts, and project unlinks are journaled while the app stays
+  local-only.
+
+- sync: add local journal mutation writer for tasks and projects (~c6f1dc1~)
+
+  Append task/project creates, field-level updates, tombstones, and
+  position-based reorders to the append-only journal in one atomic
+  IndexedDB transaction with their materialized rows.
+
+- sync: separate logical and wire batch checksums with manifest preservation (~40aaaf7~)
+- sync: make crypto runtime injectable and bind envelope AAD headers (~16366ee~)
+- sync: encrypt provider batches and wire E2EE coordinator boundary (~dc000cd~)
+- sync: implement Web Crypto E2EE engine and recovery keys (~7fbd1a0~)
+- sync: remove open SyncProvider and qualify references (~1b54cb9~)
+- sync: add WebDAV provider, coordinator, and Phase 3 tests (~f90a982~)
+- sync: add Phase 1/2 journal, engine, and provider contracts (~a8b2df2~)
+
+* 1.0.0
+
+- renaming: takt => yatl (~e2837c6~)
+- fixed readme.org (~e99bbcf~)
+- audit pkg lock (~1378756~)
+- added gh logo (~82fdcee~)
+- docs: add README.org — project overview, license (MIT), Gemini free plan note (~147cfee~)
+- feat: replace JetBrains Mono with IBM Plex Mono as default font family (~6950b6f~)
+- Initial commit: Takt, a local-first task and project scheduler (~e5171a6~)
+
