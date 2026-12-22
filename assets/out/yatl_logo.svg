@@ -1,0 +1,38 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="960" height="720" viewBox="0 0 960 720">
+<rect width="960" height="720" fill="#f5f1e6"/>
+<circle cx="480" cy="310" r="205" fill="none" stroke="#c4c3b7" stroke-width="3.5" stroke-dasharray="2 10" stroke-linecap="round"/>
+<path d="M130,110H830M130,610H830M170,90V125M790,90V125M170,595V625M790,595V625" fill="none" stroke="#c4c3b7" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M245,294C200,250 192,205 220,180" fill="none" stroke="#557a62" stroke-width="6" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M188,162L227,184L213,204" fill="none" stroke="#557a62" stroke-width="7" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M741,185C772,218 770,260 730,295" fill="none" stroke="#557a62" stroke-width="6" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M746,248L728,296L778,286" fill="none" stroke="#557a62" stroke-width="8" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M702,441C660,492 600,515 553,496" fill="none" stroke="#557a62" stroke-width="6" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M598,487L546,494L580,531" fill="none" stroke="#557a62" stroke-width="8" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M274,335Q298,323 320,327" fill="none" stroke="#202a25" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M302,309L323,328L295,336" fill="none" stroke="#557a62" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M194,151a34,34 0 1,0 68,0a34,34 0 1,0 -68,0Z" fill="#f5f1e6" stroke="#202a25" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M221,151a7,7 0 1,0 14,0a7,7 0 1,0 -14,0Z" fill="#202a25" stroke="none" stroke-width="0" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M710,151a34,34 0 1,0 68,0a34,34 0 1,0 -68,0Z" fill="#f5f1e6" stroke="#202a25" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M737,151a7,7 0 1,0 14,0a7,7 0 1,0 -14,0Z" fill="#202a25" stroke="none" stroke-width="0" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M701,448a34,34 0 1,0 68,0a34,34 0 1,0 -68,0Z" fill="#f5f1e6" stroke="#557a62" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M723,448a12,12 0 1,0 24,0a12,12 0 1,0 -24,0Z" fill="none" stroke="#557a62" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M595,199C565,177 530,173 495,174C400,177 330,220 330,295C330,355 375,393 445,393C515,392 565,365 595,325C565,338 530,344 495,344C430,344 387,322 387,286C387,250 430,230 481,230C530,231 570,243 600,265" fill="none" stroke="#202a25" stroke-width="7" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M359,208C390,184 435,170 478,174" fill="none" stroke="#202a25" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M362,370C390,398 440,408 486,397" fill="none" stroke="#202a25" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M365,367C345,388 332,398 310,398M297,387L310,398L308,413" fill="none" stroke="#202a25" stroke-width="7" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M425,391C420,412 412,428 397,434M382,432L397,434L393,447" fill="none" stroke="#202a25" stroke-width="7" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M535,385C539,408 550,425 566,431M580,425L566,431L567,445" fill="none" stroke="#202a25" stroke-width="7" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M570,359C595,375 610,390 626,386M638,374L626,386L624,401" fill="none" stroke="#202a25" stroke-width="7" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M449,255L467,250M507,247L525,252" fill="none" stroke="#202a25" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M469,316Q490,323 508,313" fill="none" stroke="#202a25" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M452,279a10,13 0 1,0 20,0a10,13 0 1,0 -20,0Z" fill="#202a25" stroke="none" stroke-width="0" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M505,276a10,13 0 1,0 20,0a10,13 0 1,0 -20,0Z" fill="#202a25" stroke="none" stroke-width="0" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="228.0" y="104" font-family="'Courier Prime','Courier New',Courier,monospace" font-size="17" fill="#557a62" letter-spacing="0" font-style="normal" text-anchor="middle">TODO</text>
+<text x="744.0" y="104" font-family="'Courier Prime','Courier New',Courier,monospace" font-size="17" fill="#557a62" letter-spacing="0" font-style="normal" text-anchor="middle">DOING</text>
+<text x="735.0" y="502" font-family="'Courier Prime','Courier New',Courier,monospace" font-size="17" fill="#557a62" letter-spacing="0" font-style="normal" text-anchor="middle">DONE</text>
+<text x="279.0" y="360" font-family="'DejaVu Serif','Noto Serif','STIX Two Text','Cambria Math',Georgia,serif" font-size="16" fill="#557a62" letter-spacing="0" font-style="normal" text-anchor="middle">δ</text>
+<text x="674.0" y="338" font-family="'DejaVu Serif','Noto Serif','STIX Two Text','Cambria Math',Georgia,serif" font-size="17" fill="#557a62" letter-spacing="0" font-style="normal" text-anchor="middle">q ∈ Q</text>
+<text x="480.0" y="555" font-family="'DejaVu Serif','Noto Serif','STIX Two Text','Cambria Math',Georgia,serif" font-size="31" fill="#202a25" letter-spacing="0" font-style="italic" text-anchor="middle">∃ t ∈ T : ¬ done(t)</text>
+<text x="482.5" y="640" font-family="'DejaVu Serif','Noto Serif','STIX Two Text','Cambria Math',Georgia,serif" font-size="78" fill="#202a25" letter-spacing="5" font-style="normal" text-anchor="middle">YATL</text>
+<text x="481.0" y="676" font-family="'Courier Prime','Courier New',Courier,monospace" font-size="17" fill="#557a62" letter-spacing="2" font-style="normal" text-anchor="middle">YET ANOTHER TASK LIST</text>
+</svg>

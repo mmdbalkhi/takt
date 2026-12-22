@@ -1,4 +1,8 @@
 * YATL: Yet Another Task List. But this time, actually use it.
+#+CAPTION: The Existential Automaton; a mascot for YATL, where every task is a state machine and there is always at least one task left to do.
+#+NAME: fig:yatl-logo
+#+ATTR_HTML: :alt Yatl logo :width 100%
+[[file:./assets/out/yatl_logo.svg]]
 
 ** Overview
 YATL (Yet Another Task List) is a personal, offline-first application
