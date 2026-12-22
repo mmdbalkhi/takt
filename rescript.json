@@ -6,6 +6,10 @@
       "subdirs": true
     },
     {
+      "dir": "mobile/src",
+      "subdirs": true
+    },
+    {
       "dir": "tests",
       "subdirs": true,
       "type": "dev"
