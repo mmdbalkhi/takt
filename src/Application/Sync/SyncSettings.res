@@ -84,8 +84,8 @@ let providerKindFromString = (raw: string): result<SyncProvider.providerKind, st
 let providerKindLabel = (kind: SyncProvider.providerKind): string =>
   switch kind {
   | SyncProvider.WebDAVKind => "WebDAV"
-  | SyncProvider.LocalhostKind => "Localhost (planned)"
-  | SyncProvider.RemoteHttpKind => "Takt Remote (planned)"
+  | SyncProvider.LocalhostKind => "Localhost"
+  | SyncProvider.RemoteHttpKind => "Remote HTTP"
   | SyncProvider.CustomKind(name) => `Custom (${name})`
   }
 
@@ -93,6 +93,8 @@ let providerKindLabel = (kind: SyncProvider.providerKind): string =>
 let providerKindAvailable = (kind: SyncProvider.providerKind): bool =>
   switch kind {
   | SyncProvider.WebDAVKind => true
+  | SyncProvider.LocalhostKind => true
+  | SyncProvider.RemoteHttpKind => true
   | _ => false
   }
 

@@ -6,6 +6,7 @@ import { run as runSyncPhase2Tests } from './Sync/SyncPhase2Tests.res.mjs';
 import { run as runSyncPhase3Tests } from './Sync/SyncPhase3Tests.res.mjs';
 import { run as runSyncPhase4Tests } from './Sync/SyncPhase4Tests.res.mjs';
 import { run as runLocalMutationTests } from './Sync/LocalMutationTests.res.mjs';
+import { run as runSyncPhase5Tests } from './Sync/SyncPhase5Tests.res.mjs';
 import { run as runSyncPhase6Tests } from './Sync/SyncPhase6Tests.res.mjs';
 
 console.log('--- yatl Domain Tests ---');

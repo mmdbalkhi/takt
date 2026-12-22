@@ -10,12 +10,14 @@ let generateId: unit => string = %raw(`function () {
   if (typeof globalThis !== 'undefined' && globalThis.crypto && typeof globalThis.crypto.randomUUID === 'function') {
     return globalThis.crypto.randomUUID();
   }
-  return 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, function (c) {
-    const r = (Math.random() * 16) | 0;
-    const v = c === 'x' ? r : (r & 0x3) | 0x8;
-    return v.toString(16);
-  });
+  const buf = globalThis.crypto.getRandomValues(new Uint8Array(8));
+  let hex = '';
+  for (let i = 0; i < buf.length; i++) {
+    hex += String.fromCharCode(buf[i]).toString(16).padStart(2, '0');
+  }
+  return hex;
 }`)
+
 
 let downloadText: (string, string, string) => unit = %raw(`function (filename, mimeType, content) {
   const blob = new Blob([content], { type: mimeType });
