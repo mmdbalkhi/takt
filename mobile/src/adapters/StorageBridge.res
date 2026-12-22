@@ -97,18 +97,57 @@ module InMemory: Bridge = {
     Promise.resolve(Ok(inserted.contents))
   }
 
-  let commitBatch = (_db: t, _stores: array<string>, ops: array<batchOp>) => {
+  let commitBatch = (db: t, _stores: array<string>, ops: array<batchOp>) => {
     let results = []
     ops->Array.forEach(op => {
       switch op.kind {
-      | "put" | "add" =>
+      | "put" =>
         switch (op.key, op.value) {
-        | (Some(_key), Some(value)) =>
+        | (Some(key), Some(value)) =>
+          let items = switch Map.get(db.contents, op.store) {
+          | None =>
+            let m = Map.make()
+            Map.set(db.contents, op.store, m)
+            m
+          | Some(m) => m
+          }
+          Map.set(items, key, value)
           Array.push(results, value)
         | _ =>
           Array.push(results, JSON.Encode.null)
         }
-      | "delete" | "clear" | _ =>
+      | "add" =>
+        switch (op.key, op.value) {
+        | (Some(key), Some(value)) =>
+          let items = switch Map.get(db.contents, op.store) {
+          | None =>
+            let m = Map.make()
+            Map.set(db.contents, op.store, m)
+            m
+          | Some(m) => m
+          }
+          switch Map.get(items, key) {
+          | None => Map.set(items, key, value)
+          | Some(_) => ()
+          }
+          Array.push(results, value)
+        | _ =>
+          Array.push(results, JSON.Encode.null)
+        }
+      | "delete" =>
+        switch op.key {
+        | Some(key) =>
+          switch Map.get(db.contents, op.store) {
+          | None => ()
+          | Some(items) => Map.delete(items, key)->ignore
+          }
+          Array.push(results, JSON.Encode.null)
+        | None => Array.push(results, JSON.Encode.null)
+        }
+      | "clear" =>
+        Map.set(db.contents, op.store, Map.make())
+        Array.push(results, JSON.Encode.null)
+      | _ =>
         Array.push(results, JSON.Encode.null)
       }
     })

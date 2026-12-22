@@ -16,21 +16,21 @@ let localClockSettingKey = "sync.localSequenceClock";
 
 let storageErrorToString = Storage.storageErrorToString;
 
-function putOp(store, value) {
+function putOp(store, key, value) {
   return {
     kind: "put",
     store: store,
     value: value,
-    key: undefined
+    key: key
   };
 }
 
-function addOp(store, value) {
+function addOp(store, key, value) {
   return {
     kind: "add",
     store: store,
     value: value,
-    key: undefined
+    key: key
   };
 }
 
@@ -60,7 +60,7 @@ async function saveSetting(storage, key, value) {
     key: key,
     value: value
   });
-  let e = await StorageBridge.InMemory.commitBatch(storage.db, [Migrations.Stores.settings], [putOp(Migrations.Stores.settings, record)]);
+  let e = await StorageBridge.InMemory.commitBatch(storage.db, [Migrations.Stores.settings], [putOp(Migrations.Stores.settings, key, record)]);
   if (e.TAG === "Ok") {
     return {
       TAG: "Ok",
@@ -113,7 +113,7 @@ async function loadSetting(storage, key) {
 }
 
 async function saveDevice(storage, dev) {
-  let e = await StorageBridge.InMemory.commitBatch(storage.db, [Migrations.Stores.devices], [putOp(Migrations.Stores.devices, SyncCodecs.encodeDevice(dev))]);
+  let e = await StorageBridge.InMemory.commitBatch(storage.db, [Migrations.Stores.devices], [putOp(Migrations.Stores.devices, SyncTypes.DeviceId.toString(dev.id), SyncCodecs.encodeDevice(dev))]);
   if (e.TAG === "Ok") {
     return {
       TAG: "Ok",
@@ -279,8 +279,8 @@ async function ensureLocalDevice(storage, displayNameOpt, generateUuid, now) {
     Migrations.Stores.settings,
     Migrations.Stores.devices
   ], [
-    putOp(Migrations.Stores.settings, settingRec),
-    putOp(Migrations.Stores.devices, SyncCodecs.encodeDevice(dev$1))
+    putOp(Migrations.Stores.settings, localDeviceIdSettingKey, settingRec),
+    putOp(Migrations.Stores.devices, SyncTypes.DeviceId.toString(newId), SyncCodecs.encodeDevice(dev$1))
   ]);
   if (e$3.TAG === "Ok") {
     return {
@@ -418,10 +418,10 @@ async function appendLocalOperations(storage, deviceId, causalContext, payloads,
         errRef.contents = msg._0;
         return;
       }
-      let op_id = msg._0;
+      let opId = msg._0;
       let op_causalContext = SyncCausality.VersionVector.copy(runningVec.contents);
       let op = {
-        id: op_id,
+        id: opId,
         deviceId: deviceId,
         sequence: seq,
         protocolVersion: SyncTypes.currentProtocolVersion,
@@ -433,7 +433,10 @@ async function appendLocalOperations(storage, deviceId, causalContext, payloads,
       };
       runningVec.contents = SyncCausality.VersionVector.set(runningVec.contents, deviceId, seq);
       ops.push(op);
-      encodedOps.push(SyncCodecs.encodeJournalOperation(op));
+      encodedOps.push([
+        SyncTypes.OperationId.toString(opId),
+        SyncCodecs.encodeJournalOperation(op)
+      ]);
     });
     let err = errRef.contents;
     if (err !== undefined) {
@@ -511,9 +514,9 @@ async function appendLocalOperations(storage, deviceId, causalContext, payloads,
     metadata: updatedDev_metadata
   };
   let ops = [
-    putOp(Migrations.Stores.settings, clockRec),
-    putOp(Migrations.Stores.devices, SyncCodecs.encodeDevice(updatedDev))
-  ].concat(plan.journalOps.map(encoded => putOp(Migrations.Stores.operations, encoded))).concat(plan.stateOps);
+    putOp(Migrations.Stores.settings, localClockSettingKey, clockRec),
+    putOp(Migrations.Stores.devices, SyncTypes.DeviceId.toString(deviceId), SyncCodecs.encodeDevice(updatedDev))
+  ].concat(plan.journalOps.map(pair => putOp(Migrations.Stores.operations, pair[0], pair[1]))).concat(plan.stateOps);
   let e$2 = await StorageBridge.InMemory.commitBatch(storage.db, storeNames, ops);
   if (e$2.TAG === "Ok") {
     return {
@@ -603,7 +606,7 @@ async function loadAllOperations(storage) {
 }
 
 async function saveSnapshot(storage, snap) {
-  let e = await StorageBridge.InMemory.commitBatch(storage.db, [Migrations.Stores.snapshots], [putOp(Migrations.Stores.snapshots, SyncCodecs.encodeSnapshot(snap))]);
+  let e = await StorageBridge.InMemory.commitBatch(storage.db, [Migrations.Stores.snapshots], [putOp(Migrations.Stores.snapshots, snap.id, SyncCodecs.encodeSnapshot(snap))]);
   if (e.TAG === "Ok") {
     return {
       TAG: "Ok",
@@ -661,7 +664,7 @@ async function loadLatestSnapshot(storage) {
 }
 
 async function saveProviderSyncState(storage, state) {
-  let e = await StorageBridge.InMemory.commitBatch(storage.db, [Migrations.Stores.syncState], [putOp(Migrations.Stores.syncState, SyncCodecs.encodeProviderSyncState(state))]);
+  let e = await StorageBridge.InMemory.commitBatch(storage.db, [Migrations.Stores.syncState], [putOp(Migrations.Stores.syncState, state.providerId, SyncCodecs.encodeProviderSyncState(state))]);
   if (e.TAG === "Ok") {
     return {
       TAG: "Ok",
@@ -714,7 +717,7 @@ async function loadProviderSyncState(storage, providerId) {
 }
 
 async function saveConflict(storage, conflict) {
-  let e = await StorageBridge.InMemory.commitBatch(storage.db, [Migrations.Stores.conflicts], [putOp(Migrations.Stores.conflicts, SyncCodecs.encodeConflict(conflict))]);
+  let e = await StorageBridge.InMemory.commitBatch(storage.db, [Migrations.Stores.conflicts], [putOp(Migrations.Stores.conflicts, conflict.id, SyncCodecs.encodeConflict(conflict))]);
   if (e.TAG === "Ok") {
     return {
       TAG: "Ok",

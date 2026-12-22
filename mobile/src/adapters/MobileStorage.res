@@ -25,22 +25,22 @@ type t = {db: StorageBridge.InMemory.t}
 
 // --- Helpers ---
 
-let putOp = (store: string, value: JSON.t): StorageBridge.batchOp => {
+let putOp = (store: string, key: string, value: JSON.t): StorageBridge.batchOp => {
   kind: "put",
   store,
   value: Some(value),
-  key: None,
+  key: Some(key),
 }
 
-let addOp = (store: string, value: JSON.t): StorageBridge.batchOp => {
+let addOp = (store: string, key: string, value: JSON.t): StorageBridge.batchOp => {
   kind: "add",
   store,
   value: Some(value),
-  key: None,
+  key: Some(key),
 }
 
 type planResult = {
-  journalOps: array<JSON.t>,
+  journalOps: array<(string, JSON.t)>,
   stateOps: array<StorageBridge.batchOp>,
   nextSequence: int,
   timestamp: Types.timestamp,
@@ -63,7 +63,7 @@ let saveSetting = async (storage: t, ~key: string, ~value: JSON.t): result<unit,
   switch await StorageBridge.InMemory.commitBatch(
     storage.db,
     [Stores.settings],
-    [putOp(Stores.settings, record)],
+    [putOp(Stores.settings, key, record)],
   ) {
   | Error(e) => Error(Storage.WriteFailed(e))
   | Ok(_) => Ok()
@@ -88,7 +88,7 @@ let saveDevice = async (storage: t, dev: device): result<unit, Storage.storageEr
   switch await StorageBridge.InMemory.commitBatch(
     storage.db,
     [Stores.devices],
-    [putOp(Stores.devices, SyncCodecs.encodeDevice(dev))],
+    [putOp(Stores.devices, DeviceId.toString(dev.id), SyncCodecs.encodeDevice(dev))],
   ) {
   | Error(e) => Error(Storage.WriteFailed(e))
   | Ok(_) => Ok()
@@ -156,7 +156,7 @@ let ensureLocalDevice = async (
         }
         switch await saveDevice(storage, restored) {
         | Error(e) => Error(e)
-        | Ok() => Ok(restored)
+        | Ok(_) => Ok(restored)
         }
       }
     }
@@ -181,8 +181,8 @@ let ensureLocalDevice = async (
         storage.db,
         [Stores.settings, Stores.devices],
         [
-          putOp(Stores.settings, settingRec),
-          putOp(Stores.devices, SyncCodecs.encodeDevice(dev)),
+          putOp(Stores.settings, localDeviceIdSettingKey, settingRec),
+          putOp(Stores.devices, DeviceId.toString(newId), SyncCodecs.encodeDevice(dev)),
         ],
       ) {
       | Error(e) => Error(Storage.WriteFailed(e))
@@ -209,7 +209,7 @@ let renameDevice = async (
       let updated: device = {...existing, displayName: cleanName, lastSeenAt: now}
       switch await saveDevice(storage, updated) {
       | Error(e) => Error(e)
-      | Ok() => Ok(updated)
+      | Ok(_) => Ok(updated)
       }
     }
   }
@@ -276,7 +276,7 @@ let appendLocalOperations = async (
             }
             runningVec := SyncCausality.VersionVector.set(runningVec.contents, deviceId, seq)
             Array.push(ops, op)
-            Array.push(encodedOps, SyncCodecs.encodeJournalOperation(op))
+            Array.push(encodedOps, (OperationId.toString(opId), SyncCodecs.encodeJournalOperation(op)))
           }
         }
       })
@@ -314,10 +314,13 @@ let appendLocalOperations = async (
         | Ok(Some(dev)) =>
           let updatedDev = {...dev, lastKnownSequence: plan.nextSequence, lastSeenAt: timestamp}
           let ops = [
-            putOp(Stores.settings, clockRec),
-            putOp(Stores.devices, SyncCodecs.encodeDevice(updatedDev)),
+            putOp(Stores.settings, localClockSettingKey, clockRec),
+            putOp(Stores.devices, DeviceId.toString(deviceId), SyncCodecs.encodeDevice(updatedDev)),
           ]->Array.concat(
-            plan.journalOps->Array.map(encoded => putOp(Stores.operations, encoded)),
+            plan.journalOps->Array.map(pair => {
+              let (opIdKey, encoded) = pair
+              putOp(Stores.operations, opIdKey, encoded)
+            }),
           )->Array.concat(plan.stateOps)
           switch await StorageBridge.InMemory.commitBatch(storage.db, storeNames, ops) {
           | Error(e) => Error(Storage.WriteFailed(e))
@@ -397,7 +400,7 @@ let saveSnapshot = async (storage: t, snap: snapshot): result<unit, Storage.stor
   switch await StorageBridge.InMemory.commitBatch(
     storage.db,
     [Stores.snapshots],
-    [putOp(Stores.snapshots, SyncCodecs.encodeSnapshot(snap))],
+    [putOp(Stores.snapshots, snap.id, SyncCodecs.encodeSnapshot(snap))],
   ) {
   | Error(e) => Error(Storage.WriteFailed(e))
   | Ok(_) => Ok()
@@ -435,7 +438,7 @@ let saveProviderSyncState = async (storage: t, state: providerSyncState): result
   switch await StorageBridge.InMemory.commitBatch(
     storage.db,
     [Stores.syncState],
-    [putOp(Stores.syncState, SyncCodecs.encodeProviderSyncState(state))],
+    [putOp(Stores.syncState, state.providerId, SyncCodecs.encodeProviderSyncState(state))],
   ) {
   | Error(e) => Error(Storage.WriteFailed(e))
   | Ok(_) => Ok()
@@ -463,7 +466,7 @@ let saveConflict = async (storage: t, conflict: conflictRecord): result<unit, St
   switch await StorageBridge.InMemory.commitBatch(
     storage.db,
     [Stores.conflicts],
-    [putOp(Stores.conflicts, SyncCodecs.encodeConflict(conflict))],
+    [putOp(Stores.conflicts, conflict.id, SyncCodecs.encodeConflict(conflict))],
   ) {
   | Error(e) => Error(Storage.WriteFailed(e))
   | Ok(_) => Ok()

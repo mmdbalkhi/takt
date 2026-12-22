@@ -97,24 +97,81 @@ function addIfAbsent(db, store, key, value) {
   });
 }
 
-function commitBatch(_db, _stores, ops) {
+function commitBatch(db, _stores, ops) {
   let results = [];
   ops.forEach(op => {
     let match = op.kind;
     switch (match) {
       case "add" :
+        let match$1 = op.key;
+        let match$2 = op.value;
+        if (match$1 !== undefined) {
+          if (match$2 !== undefined) {
+            let m = db.contents.get(op.store);
+            let items;
+            if (m !== undefined) {
+              items = m;
+            } else {
+              let m$1 = new Map();
+              db.contents.set(op.store, m$1);
+              items = m$1;
+            }
+            let match$3 = items.get(match$1);
+            if (match$3 !== undefined) {
+              
+            } else {
+              items.set(match$1, match$2);
+            }
+            results.push(match$2);
+            return;
+          }
+          results.push(null);
+          return;
+        }
+        results.push(null);
+        return;
+      case "clear" :
+        db.contents.set(op.store, new Map());
+        results.push(null);
+        return;
+      case "delete" :
+        let key = op.key;
+        if (key !== undefined) {
+          let items$1 = db.contents.get(op.store);
+          if (items$1 !== undefined) {
+            items$1.delete(key);
+          }
+          results.push(null);
+          return;
+        }
+        results.push(null);
+        return;
       case "put" :
-        break;
+        let match$4 = op.key;
+        let match$5 = op.value;
+        if (match$4 !== undefined) {
+          if (match$5 !== undefined) {
+            let m$2 = db.contents.get(op.store);
+            let items$2;
+            if (m$2 !== undefined) {
+              items$2 = m$2;
+            } else {
+              let m$3 = new Map();
+              db.contents.set(op.store, m$3);
+              items$2 = m$3;
+            }
+            items$2.set(match$4, match$5);
+            results.push(match$5);
+            return;
+          }
+          results.push(null);
+          return;
+        }
+        results.push(null);
+        return;
       default:
         results.push(null);
         return;
-    }
-    let match$1 = op.key;
-    let match$2 = op.value;
-    if (match$1 !== undefined && match$2 !== undefined) {
-      results.push(match$2);
-    } else {
-      results.push(null);
     }
   });
   return Promise.resolve({
