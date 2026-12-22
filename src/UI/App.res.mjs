@@ -24,6 +24,7 @@ import * as ProjectPanel from "./Components/ProjectPanel.res.mjs";
 import * as FocusTimerBar from "./Components/FocusTimerBar.res.mjs";
 import * as Stdlib_Option from "@rescript/runtime/lib/es6/Stdlib_Option.js";
 import * as Stdlib_Result from "@rescript/runtime/lib/es6/Stdlib_Result.js";
+import * as LocalMutations from "../Application/Sync/LocalMutations.res.mjs";
 import * as SampleWorkspace from "../Application/SampleWorkspace.res.mjs";
 import * as Primitive_object from "@rescript/runtime/lib/es6/Primitive_object.js";
 import * as Primitive_option from "@rescript/runtime/lib/es6/Primitive_option.js";
@@ -99,110 +100,113 @@ function App(props) {
   let match = React.useState(() => {});
   let setStorageRef = match[1];
   let storageRef = match[0];
-  let match$1 = React.useState(() => AppState.empty(Browser.localToday()));
-  let setAppState = match$1[1];
-  let appState = match$1[0];
-  let match$2 = React.useState(() => "Loading");
-  let setLoadState = match$2[1];
-  let loadState = match$2[0];
-  let match$3 = React.useState(() => false);
-  let setBusy = match$3[1];
-  let busy = match$3[0];
-  let match$4 = React.useState(() => {});
-  let setErrorMsg = match$4[1];
-  let errorMsg = match$4[0];
-  let match$5 = React.useState(() => "CalendarTab");
-  let setActiveView = match$5[1];
-  let activeView = match$5[0];
-  let match$6 = React.useState(() => "InboxOnly");
-  let setInboxMode = match$6[1];
-  let inboxMode = match$6[0];
-  let match$7 = React.useState(() => {});
-  let setStatusSubFilter = match$7[1];
-  let statusSubFilter = match$7[0];
+  let match$1 = React.useState(() => {});
+  let setJournalRef = match$1[1];
+  let journalRef = match$1[0];
+  let match$2 = React.useState(() => AppState.empty(Browser.localToday()));
+  let setAppState = match$2[1];
+  let appState = match$2[0];
+  let match$3 = React.useState(() => "Loading");
+  let setLoadState = match$3[1];
+  let loadState = match$3[0];
+  let match$4 = React.useState(() => false);
+  let setBusy = match$4[1];
+  let busy = match$4[0];
+  let match$5 = React.useState(() => {});
+  let setErrorMsg = match$5[1];
+  let errorMsg = match$5[0];
+  let match$6 = React.useState(() => "CalendarTab");
+  let setActiveView = match$6[1];
+  let activeView = match$6[0];
+  let match$7 = React.useState(() => "InboxOnly");
+  let setInboxMode = match$7[1];
+  let inboxMode = match$7[0];
   let match$8 = React.useState(() => {});
-  let setProjectFilterId = match$8[1];
-  let projectFilterId = match$8[0];
+  let setStatusSubFilter = match$8[1];
+  let statusSubFilter = match$8[0];
   let match$9 = React.useState(() => {});
-  let setSelectedProjectId = match$9[1];
-  let selectedProjectId = match$9[0];
-  let match$10 = React.useState(() => "");
-  let setSearchQuery = match$10[1];
-  let searchQuery = match$10[0];
-  let match$11 = React.useState(() => "Closed");
-  let setEditorMode = match$11[1];
-  let editorMode = match$11[0];
-  let match$12 = React.useState(() => "");
-  let setQuickTitle = match$12[1];
-  let quickTitle = match$12[0];
+  let setProjectFilterId = match$9[1];
+  let projectFilterId = match$9[0];
+  let match$10 = React.useState(() => {});
+  let setSelectedProjectId = match$10[1];
+  let selectedProjectId = match$10[0];
+  let match$11 = React.useState(() => "");
+  let setSearchQuery = match$11[1];
+  let searchQuery = match$11[0];
+  let match$12 = React.useState(() => "Closed");
+  let setEditorMode = match$12[1];
+  let editorMode = match$12[0];
   let match$13 = React.useState(() => "");
-  let setQuickDate = match$13[1];
-  let quickDate = match$13[0];
-  let match$14 = React.useState(() => "AllEvents");
-  let setEventCategoryFilter = match$14[1];
-  let eventCategoryFilter = match$14[0];
-  let match$15 = React.useState(() => "");
-  let setEventSearch = match$15[1];
-  let eventSearch = match$15[0];
-  let match$16 = React.useState(() => false);
-  let setShowShortcuts = match$16[1];
+  let setQuickTitle = match$13[1];
+  let quickTitle = match$13[0];
+  let match$14 = React.useState(() => "");
+  let setQuickDate = match$14[1];
+  let quickDate = match$14[0];
+  let match$15 = React.useState(() => "AllEvents");
+  let setEventCategoryFilter = match$15[1];
+  let eventCategoryFilter = match$15[0];
+  let match$16 = React.useState(() => "");
+  let setEventSearch = match$16[1];
+  let eventSearch = match$16[0];
   let match$17 = React.useState(() => false);
-  let setConfirmSampleLoad = match$17[1];
-  let confirmSampleLoad = match$17[0];
-  let match$18 = React.useState(() => {});
-  let setFocusTimer = match$18[1];
-  let focusTimer = match$18[0];
-  let match$19 = React.useState(() => []);
-  let setSavedViews = match$19[1];
-  let savedViews = match$19[0];
-  let match$20 = React.useState(() => {});
-  let setTagFilter = match$20[1];
-  let tagFilter = match$20[0];
-  let match$21 = React.useState(() => "");
-  let setDateFromStr = match$21[1];
-  let dateFromStr = match$21[0];
+  let setShowShortcuts = match$17[1];
+  let match$18 = React.useState(() => false);
+  let setConfirmSampleLoad = match$18[1];
+  let confirmSampleLoad = match$18[0];
+  let match$19 = React.useState(() => {});
+  let setFocusTimer = match$19[1];
+  let focusTimer = match$19[0];
+  let match$20 = React.useState(() => []);
+  let setSavedViews = match$20[1];
+  let savedViews = match$20[0];
+  let match$21 = React.useState(() => {});
+  let setTagFilter = match$21[1];
+  let tagFilter = match$21[0];
   let match$22 = React.useState(() => "");
-  let setDateToStr = match$22[1];
-  let dateToStr = match$22[0];
+  let setDateFromStr = match$22[1];
+  let dateFromStr = match$22[0];
   let match$23 = React.useState(() => "");
-  let setNewViewName = match$23[1];
-  let newViewName = match$23[0];
-  let match$24 = React.useState(() => {});
-  let setDragRowTaskId = match$24[1];
-  let dragRowTaskId = match$24[0];
+  let setDateToStr = match$23[1];
+  let dateToStr = match$23[0];
+  let match$24 = React.useState(() => "");
+  let setNewViewName = match$24[1];
+  let newViewName = match$24[0];
   let match$25 = React.useState(() => {});
-  let setDropRowTaskId = match$25[1];
-  let dropRowTaskId = match$25[0];
-  let match$26 = React.useState(() => []);
-  let setUndoStack = match$26[1];
-  let undoStack = match$26[0];
+  let setDragRowTaskId = match$25[1];
+  let dragRowTaskId = match$25[0];
+  let match$26 = React.useState(() => {});
+  let setDropRowTaskId = match$26[1];
+  let dropRowTaskId = match$26[0];
   let match$27 = React.useState(() => []);
-  let setRedoStack = match$27[1];
-  let redoStack = match$27[0];
-  let match$28 = React.useState(() => {});
-  let setNoticeToast = match$28[1];
-  let noticeToast = match$28[0];
-  let match$29 = React.useState(() => Browser.notificationPermission());
-  let setNotifPerm = match$29[1];
-  let notifPerm = match$29[0];
-  let match$30 = React.useState(() => Stdlib_Option.mapOr(Browser.getStoredTheme(), Theme.defaultTheme, Theme.fromString));
-  let setActiveTheme = match$30[1];
-  let activeTheme = match$30[0];
-  let match$31 = React.useState(() => Stdlib_Option.mapOr(Browser.getStoredCalendarSystem(), "Gregorian", Types.calendarSystemFromString));
-  let setCalendarSystem = match$31[1];
-  let calendarSystem = match$31[0];
-  let match$32 = React.useState(() => false);
-  let setShowDisplayMenu = match$32[1];
-  let showDisplayMenu = match$32[0];
+  let setUndoStack = match$27[1];
+  let undoStack = match$27[0];
+  let match$28 = React.useState(() => []);
+  let setRedoStack = match$28[1];
+  let redoStack = match$28[0];
+  let match$29 = React.useState(() => {});
+  let setNoticeToast = match$29[1];
+  let noticeToast = match$29[0];
+  let match$30 = React.useState(() => Browser.notificationPermission());
+  let setNotifPerm = match$30[1];
+  let notifPerm = match$30[0];
+  let match$31 = React.useState(() => Stdlib_Option.mapOr(Browser.getStoredTheme(), Theme.defaultTheme, Theme.fromString));
+  let setActiveTheme = match$31[1];
+  let activeTheme = match$31[0];
+  let match$32 = React.useState(() => Stdlib_Option.mapOr(Browser.getStoredCalendarSystem(), "Gregorian", Types.calendarSystemFromString));
+  let setCalendarSystem = match$32[1];
+  let calendarSystem = match$32[0];
   let match$33 = React.useState(() => false);
-  let setShowTimerLauncher = match$33[1];
-  let showTimerLauncher = match$33[0];
-  let match$34 = React.useState(() => "");
-  let setQuickFocusTaskId = match$34[1];
-  let quickFocusTaskId = match$34[0];
-  let match$35 = React.useState(() => false);
-  let setShowAdvancedFilters = match$35[1];
-  let showAdvancedFilters = match$35[0];
+  let setShowDisplayMenu = match$33[1];
+  let showDisplayMenu = match$33[0];
+  let match$34 = React.useState(() => false);
+  let setShowTimerLauncher = match$34[1];
+  let showTimerLauncher = match$34[0];
+  let match$35 = React.useState(() => "");
+  let setQuickFocusTaskId = match$35[1];
+  let quickFocusTaskId = match$35[0];
+  let match$36 = React.useState(() => false);
+  let setShowAdvancedFilters = match$36[1];
+  let showAdvancedFilters = match$36[0];
   let fileInputRef = React.useRef(null);
   let undoRef = React.useRef(() => {});
   let redoRef = React.useRef(() => {});
@@ -393,18 +397,6 @@ function App(props) {
             loadedCalendar = undefined;
           }
           setStorageRef(param => storage);
-          setAppState(param => {
-            let init = AppState.empty(Browser.localToday());
-            return {
-              tasks: tasks,
-              projects: projects,
-              plans: plans,
-              dependencies: dependencies,
-              workSessions: workSessions,
-              activityEvents: activityEvents,
-              today: init.today
-            };
-          });
           setFocusTimer(param => loadedTimer);
           setSavedViews(param => loadedViews);
           if (loadedTheme !== undefined) {
@@ -413,21 +405,52 @@ function App(props) {
           if (loadedCalendar !== undefined) {
             setCalendarSystem(param => loadedCalendar);
           }
-          return setLoadState(param => "Ready");
+          let err$2 = await LocalMutations.connect(storage, Browser.generateId, Date.now());
+          if (err$2.TAG === "Ok") {
+            let journal = err$2._0;
+            let err$3 = await LocalMutations.bootstrap(journal, tasks, projects, Date.now());
+            if (err$3.TAG === "Ok") {
+              let orderedTasks = await LocalMutations.orderTasks(journal, tasks);
+              setJournalRef(param => journal);
+              setAppState(param => {
+                let init = AppState.empty(Browser.localToday());
+                return {
+                  tasks: orderedTasks,
+                  projects: projects,
+                  plans: plans,
+                  dependencies: dependencies,
+                  workSessions: workSessions,
+                  activityEvents: activityEvents,
+                  today: init.today
+                };
+              });
+              return setLoadState(param => "Ready");
+            }
+            let err$4 = err$3._0;
+            return setLoadState(param => ({
+              TAG: "Failed",
+              _0: Storage.storageErrorToString(err$4)
+            }));
+          }
+          let err$5 = err$2._0;
+          return setLoadState(param => ({
+            TAG: "Failed",
+            _0: Storage.storageErrorToString(err$5)
+          }));
         }
-        let err$2 = err$1._0;
+        let err$6 = err$1._0;
         return setLoadState(param => ({
           TAG: "Failed",
-          _0: Storage.storageErrorToString(err$2)
+          _0: Storage.storageErrorToString(err$6)
         }));
       }
       if (cancelled.contents) {
         return;
       }
-      let err$3 = err._0;
+      let err$7 = err._0;
       return setLoadState(param => ({
         TAG: "Failed",
-        _0: Storage.storageErrorToString(err$3)
+        _0: Storage.storageErrorToString(err$7)
       }));
     };
     init();
@@ -510,7 +533,7 @@ function App(props) {
   };
   undoRef.current = runUndo;
   redoRef.current = runRedo;
-  let maybeSpawnRecurring = async (storage, prevTask, updatedTask) => {
+  let maybeSpawnRecurring = async (journal, prevTask, updatedTask) => {
     if (prevTask.status === "Done" || updatedTask.status !== "Done" || updatedTask.recurrence === "NoRepeat") {
       return;
     }
@@ -518,7 +541,7 @@ function App(props) {
     if (spawnMut === undefined) {
       return;
     }
-    let err = await Storage.saveTaskMutation(storage, spawnMut);
+    let err = await LocalMutations.saveTaskMutation(journal, spawnMut, undefined);
     if (err.TAG === "Ok") {
       setAppState(prev => ({
         tasks: prev.tasks.concat([spawnMut.task]),
@@ -547,7 +570,7 @@ function App(props) {
     let checklist = checklistOpt !== undefined ? checklistOpt : [];
     let recurrence = recurrenceOpt !== undefined ? recurrenceOpt : "NoRepeat";
     let onSuccess = onSuccessOpt !== undefined ? onSuccessOpt : () => {};
-    if (storageRef === undefined) {
+    if (journalRef === undefined) {
       return setErrorMsg(param => "Local database is not ready yet.");
     }
     let now = Date.now();
@@ -557,7 +580,7 @@ function App(props) {
       pushUndoSnapshot(`Create "` + mutation.task.title + `"`);
       setBusy(param => true);
       setErrorMsg(param => {});
-      let err = await Storage.saveTaskMutation(storageRef, mutation);
+      let err = await LocalMutations.saveTaskMutation(journalRef, mutation, undefined);
       if (err.TAG === "Ok") {
         setAppState(prev => ({
           tasks: prev.tasks.concat([mutation.task]),
@@ -580,7 +603,7 @@ function App(props) {
   };
   let runUpdateTask = async (taskId, patch, onSuccessOpt) => {
     let onSuccess = onSuccessOpt !== undefined ? onSuccessOpt : () => {};
-    if (storageRef === undefined) {
+    if (journalRef === undefined) {
       return setErrorMsg(param => "Local database is not ready yet.");
     }
     let prevTaskOpt = appState.tasks.find(t => t.id === taskId);
@@ -591,7 +614,7 @@ function App(props) {
       pushUndoSnapshot(`Update "` + mutation.task.title + `"`);
       setBusy(param => true);
       setErrorMsg(param => {});
-      let err = await Storage.saveTaskMutation(storageRef, mutation);
+      let err = await LocalMutations.saveTaskMutation(journalRef, mutation, prevTaskOpt);
       if (err.TAG === "Ok") {
         setAppState(prev => ({
           tasks: prev.tasks.map(t => {
@@ -609,7 +632,7 @@ function App(props) {
           today: prev.today
         }));
         if (prevTaskOpt !== undefined) {
-          await maybeSpawnRecurring(storageRef, prevTaskOpt, mutation.task);
+          await maybeSpawnRecurring(journalRef, prevTaskOpt, mutation.task);
         }
         onSuccess();
       } else {
@@ -622,57 +645,57 @@ function App(props) {
     return setErrorMsg(param => Types.domainErrorToString(domainErr$1));
   };
   let runDeleteTask = async taskId => {
-    if (storageRef === undefined) {
-      return setErrorMsg(param => "Local database is not ready yet.");
-    }
-    let deletedTitle = Stdlib_Option.mapOr(appState.tasks.find(t => t.id === taskId), "task", t => t.title);
-    let now = Date.now();
-    let domainErr = Commands.planDeleteTask(appState, taskId, Browser.generateId(), now);
-    if (domainErr.TAG === "Ok") {
-      let deletion = domainErr._0;
-      pushUndoSnapshot(`Delete "` + deletedTitle + `"`);
-      setBusy(param => true);
-      setErrorMsg(param => {});
-      let err = await Storage.commitTaskDeletion(storageRef, deletion);
-      if (err.TAG === "Ok") {
-        let removedDeps = new Set();
-        deletion.removedDependencyIds.forEach(id => {
-          removedDeps.add(id);
-        });
-        let removedSessions = new Set();
-        deletion.removedWorkSessionIds.forEach(id => {
-          removedSessions.add(id);
-        });
-        setAppState(prev => ({
-          tasks: prev.tasks.filter(t => t.id !== taskId),
-          projects: prev.projects,
-          plans: prev.plans,
-          dependencies: prev.dependencies.filter(d => !removedDeps.has(d.id)),
-          workSessions: prev.workSessions.filter(s => !removedSessions.has(s.id)),
-          activityEvents: prev.activityEvents.concat([deletion.event]),
-          today: prev.today
-        }));
-        if (focusTimer !== undefined && focusTimer.taskId === taskId) {
-          setFocusTimer(param => {});
-          await Storage.clearFocusTimer(storageRef);
+    if (storageRef !== undefined && journalRef !== undefined) {
+      let deletedTitle = Stdlib_Option.mapOr(appState.tasks.find(t => t.id === taskId), "task", t => t.title);
+      let now = Date.now();
+      let domainErr = Commands.planDeleteTask(appState, taskId, Browser.generateId(), now);
+      if (domainErr.TAG === "Ok") {
+        let deletion = domainErr._0;
+        pushUndoSnapshot(`Delete "` + deletedTitle + `"`);
+        setBusy(param => true);
+        setErrorMsg(param => {});
+        let err = await LocalMutations.commitTaskDeletion(journalRef, deletion);
+        if (err.TAG === "Ok") {
+          let removedDeps = new Set();
+          deletion.removedDependencyIds.forEach(id => {
+            removedDeps.add(id);
+          });
+          let removedSessions = new Set();
+          deletion.removedWorkSessionIds.forEach(id => {
+            removedSessions.add(id);
+          });
+          setAppState(prev => ({
+            tasks: prev.tasks.filter(t => t.id !== taskId),
+            projects: prev.projects,
+            plans: prev.plans,
+            dependencies: prev.dependencies.filter(d => !removedDeps.has(d.id)),
+            workSessions: prev.workSessions.filter(s => !removedSessions.has(s.id)),
+            activityEvents: prev.activityEvents.concat([deletion.event]),
+            today: prev.today
+          }));
+          if (focusTimer !== undefined && focusTimer.taskId === taskId) {
+            setFocusTimer(param => {});
+            await Storage.clearFocusTimer(storageRef);
+          }
+          if (typeof editorMode !== "object") {
+            editorMode === "Closed";
+          } else if (editorMode._0.id === taskId) {
+            setEditorMode(param => "Closed");
+          }
+          showNotice(`Deleted "` + deletedTitle + `"`, true);
+        } else {
+          let err$1 = err._0;
+          setErrorMsg(param => Storage.storageErrorToString(err$1));
         }
-        if (typeof editorMode !== "object") {
-          editorMode === "Closed";
-        } else if (editorMode._0.id === taskId) {
-          setEditorMode(param => "Closed");
-        }
-        showNotice(`Deleted "` + deletedTitle + `"`, true);
-      } else {
-        let err$1 = err._0;
-        setErrorMsg(param => Storage.storageErrorToString(err$1));
+        return setBusy(param => false);
       }
-      return setBusy(param => false);
+      let domainErr$1 = domainErr._0;
+      return setErrorMsg(param => Types.domainErrorToString(domainErr$1));
     }
-    let domainErr$1 = domainErr._0;
-    return setErrorMsg(param => Types.domainErrorToString(domainErr$1));
+    return setErrorMsg(param => "Local database is not ready yet.");
   };
   let runReorderTasks = async (orderedTasks, taskId, direction) => {
-    if (storageRef === undefined) {
+    if (journalRef === undefined) {
       return setErrorMsg(param => "Local database is not ready yet.");
     }
     let now = Date.now();
@@ -685,7 +708,8 @@ function App(props) {
       pushUndoSnapshot("Reorder tasks");
       setBusy(param => true);
       setErrorMsg(param => {});
-      let err = await Storage.saveTaskBatch(storageRef, batch);
+      let targetIndex = orderedTasks.findIndex(t => t.id === taskId) + direction | 0;
+      let err = await LocalMutations.reorderTask(journalRef, orderedTasks, taskId, targetIndex, now);
       if (err.TAG === "Ok") {
         let updatedById = new Map();
         batch.tasks.forEach(t => {
@@ -717,7 +741,7 @@ function App(props) {
     return setErrorMsg(param => Types.domainErrorToString(domainErr$1));
   };
   let runMoveTaskToIndex = async (orderedTasks, taskId, targetIndex) => {
-    if (storageRef === undefined) {
+    if (journalRef === undefined) {
       return setErrorMsg(param => "Local database is not ready yet.");
     }
     let now = Date.now();
@@ -730,7 +754,7 @@ function App(props) {
       pushUndoSnapshot("Reorder tasks");
       setBusy(param => true);
       setErrorMsg(param => {});
-      let err = await Storage.saveTaskBatch(storageRef, batch);
+      let err = await LocalMutations.reorderTask(journalRef, orderedTasks, taskId, targetIndex, now);
       if (err.TAG === "Ok") {
         let updatedById = new Map();
         batch.tasks.forEach(t => {
@@ -763,7 +787,7 @@ function App(props) {
   };
   let runCascadeShift = (rootTaskId, shiftDays) => {
     let exec = async () => {
-      if (storageRef === undefined) {
+      if (journalRef === undefined) {
         return setErrorMsg(param => "Local database is not ready yet.");
       }
       let now = Date.now();
@@ -776,7 +800,7 @@ function App(props) {
         pushUndoSnapshot("Cascade shift tasks");
         setBusy(param => true);
         setErrorMsg(param => {});
-        let err = await Storage.saveTaskBatch(storageRef, batch);
+        let err = await LocalMutations.saveTaskBatch(journalRef, batch, appState.tasks);
         if (err.TAG === "Ok") {
           let updatedById = new Map();
           batch.tasks.forEach(t => {
@@ -1186,7 +1210,7 @@ function App(props) {
   };
   let runCreateProject = (name, description, color, onSuccess) => {
     let exec = async () => {
-      if (storageRef === undefined) {
+      if (journalRef === undefined) {
         return setErrorMsg(param => "Local database is not ready yet.");
       }
       let now = Date.now();
@@ -1196,7 +1220,7 @@ function App(props) {
         pushUndoSnapshot("Create project");
         setBusy(param => true);
         setErrorMsg(param => {});
-        let err = await Storage.saveProjectMutation(storageRef, mutation);
+        let err = await LocalMutations.saveProjectMutation(journalRef, mutation);
         if (err.TAG === "Ok") {
           setAppState(prev => ({
             tasks: prev.tasks,
@@ -1221,7 +1245,7 @@ function App(props) {
   };
   let runUpdateProject = (projectId, name, description, color, archived, onSuccess) => {
     let exec = async () => {
-      if (storageRef === undefined) {
+      if (journalRef === undefined) {
         return setErrorMsg(param => "Local database is not ready yet.");
       }
       let now = Date.now();
@@ -1231,7 +1255,7 @@ function App(props) {
         pushUndoSnapshot("Update project");
         setBusy(param => true);
         setErrorMsg(param => {});
-        let err = await Storage.saveProjectMutation(storageRef, mutation);
+        let err = await LocalMutations.saveProjectMutation(journalRef, mutation);
         if (err.TAG === "Ok") {
           setAppState(prev => ({
             tasks: prev.tasks,
@@ -1262,7 +1286,7 @@ function App(props) {
   };
   let runDeleteProject = (projectId, onSuccess) => {
     let exec = async () => {
-      if (storageRef === undefined) {
+      if (journalRef === undefined) {
         return setErrorMsg(param => "Local database is not ready yet.");
       }
       let now = Date.now();
@@ -1272,7 +1296,7 @@ function App(props) {
         pushUndoSnapshot("Delete project");
         setBusy(param => true);
         setErrorMsg(param => {});
-        let err = await Storage.commitProjectDeletion(storageRef, deletion);
+        let err = await LocalMutations.commitProjectDeletion(journalRef, deletion, appState.tasks);
         if (err.TAG === "Ok") {
           let unlinkedById = new Map();
           deletion.unlinkedTasks.forEach(t => {
@@ -1804,22 +1828,22 @@ function App(props) {
   }
   let visibleTasks = Queries.filterTasks(appState, activeFilter, Primitive_option.some(effectiveProjectFilter), Primitive_option.some(effectiveTagFilter), Primitive_option.some(effectiveDateFrom), Primitive_option.some(effectiveDateTo), searchQuery);
   let recentEvents = Queries.filterEvents(appState, eventCategoryFilter, eventSearch, 100);
-  let match$36;
+  let match$37;
   switch (activeView) {
     case "CalendarTab" :
-      match$36 = [
+      match$37 = [
         "Calendar",
         "Drag tasks onto dates to schedule them."
       ];
       break;
     case "TodayTab" :
-      match$36 = [
+      match$37 = [
         "Today",
         Jalali.formatShortDate(appState.today, calendarSystem) + ` · Scheduled and overdue tasks.`
       ];
       break;
     case "InboxTab" :
-      match$36 = inboxMode === "InboxOnly" ? [
+      match$37 = inboxMode === "InboxOnly" ? [
           "Inbox",
           "Capture new items before scheduling."
         ] : [
@@ -1828,31 +1852,31 @@ function App(props) {
         ];
       break;
     case "ProjectsTab" :
-      match$36 = [
+      match$37 = [
         "Projects",
         "Group related tasks and plans."
       ];
       break;
     case "PlansTab" :
-      match$36 = [
+      match$37 = [
         "Plans",
         "Build reusable DAG templates and lock baselines."
       ];
       break;
     case "GraphTab" :
-      match$36 = [
+      match$37 = [
         "Task Graph",
         "Live dependencies, critical path, and cascade shifts."
       ];
       break;
     case "ReviewTab" :
-      match$36 = [
+      match$37 = [
         "Review",
         "Weekly progress, logged sessions, and deviations."
       ];
       break;
     case "ActivityTab" :
-      match$36 = [
+      match$37 = [
         "Activity & Backup",
         "Change history, reminders, and local JSON backups."
       ];
@@ -3353,11 +3377,11 @@ function App(props) {
               JsxRuntime.jsxs("div", {
                 children: [
                   JsxRuntime.jsx("h1", {
-                    children: match$36[0],
+                    children: match$37[0],
                     className: "page-title"
                   }),
                   JsxRuntime.jsx("p", {
-                    children: match$36[1],
+                    children: match$37[1],
                     className: "page-subtitle"
                   })
                 ]
@@ -3423,7 +3447,7 @@ function App(props) {
           className: "undo-toast",
           role: "status"
         }) : null,
-      match$16[0] ? JsxRuntime.jsx("div", {
+      match$17[0] ? JsxRuntime.jsx("div", {
           children: JsxRuntime.jsxs("div", {
             children: [
               JsxRuntime.jsxs("div", {

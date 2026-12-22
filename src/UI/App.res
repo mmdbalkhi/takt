@@ -96,6 +96,7 @@ let clearFileInput: ReactEvent.Form.t => unit = %raw(`function (evt) {
 @react.component
 let make = () => {
   let (storageRef, setStorageRef) = React.useState(() => (None: option<Storage.t>))
+  let (journalRef, setJournalRef) = React.useState(() => (None: option<LocalMutations.t>))
   let (appState, setAppState) = React.useState(() => AppState.empty(~today=Browser.localToday()))
   let (loadState, setLoadState) = React.useState(() => Loading)
   let (busy, setBusy) = React.useState(() => false)
@@ -293,15 +294,6 @@ let make = () => {
             | _ => None
             }
             setStorageRef(_ => Some(storage))
-            setAppState(_ => {
-              ...AppState.empty(~today=Browser.localToday()),
-              projects,
-              tasks,
-              plans,
-              dependencies,
-              workSessions,
-              activityEvents,
-            })
             setFocusTimer(_ => loadedTimer)
             setSavedViews(_ => loadedViews)
             switch loadedTheme {
@@ -312,7 +304,35 @@ let make = () => {
             | Some(cs) => setCalendarSystem(_ => cs)
             | None => ()
             }
-            setLoadState(_ => Ready)
+            switch await LocalMutations.connect(
+              ~storage,
+              ~generateUuid=Browser.generateId,
+              ~now=Browser.nowMs(),
+            ) {
+            | Error(err) => setLoadState(_ => Failed(Storage.storageErrorToString(err)))
+            | Ok(journal) =>
+              switch await LocalMutations.bootstrap(
+                journal,
+                ~tasks,
+                ~projects,
+                ~now=Browser.nowMs(),
+              ) {
+              | Error(err) => setLoadState(_ => Failed(Storage.storageErrorToString(err)))
+              | Ok() =>
+                let orderedTasks = await LocalMutations.orderTasks(journal, ~tasks)
+                setJournalRef(_ => Some(journal))
+                setAppState(_ => {
+                  ...AppState.empty(~today=Browser.localToday()),
+                  projects,
+                  tasks: orderedTasks,
+                  plans,
+                  dependencies,
+                  workSessions,
+                  activityEvents,
+                })
+                setLoadState(_ => Ready)
+              }
+            }
           }
         }
       }
@@ -404,7 +424,7 @@ let make = () => {
   undoRef.current = runUndo
   redoRef.current = runRedo
 
-  let maybeSpawnRecurring = async (storage: Storage.t, prevTask: task, updatedTask: task) => {
+  let maybeSpawnRecurring = async (journal: LocalMutations.t, prevTask: task, updatedTask: task) => {
     if prevTask.status != Done && updatedTask.status == Done && updatedTask.recurrence != NoRepeat {
       switch Commands.planSpawnRecurringTask(
         appState,
@@ -415,7 +435,7 @@ let make = () => {
       ) {
       | None => ()
       | Some(spawnMut) =>
-        switch await Storage.saveTaskMutation(storage, spawnMut) {
+        switch await LocalMutations.saveTaskMutation(journal, spawnMut, ~prev=None) {
         | Error(err) => setErrorMsg(_ => Some(Storage.storageErrorToString(err)))
         | Ok() =>
           setAppState(prev => {
@@ -444,9 +464,9 @@ let make = () => {
     ~recurrence: recurrenceRule=NoRepeat,
     ~onSuccess: unit => unit=() => (),
   ) => {
-    switch storageRef {
+    switch journalRef {
     | None => setErrorMsg(_ => Some("Local database is not ready yet."))
-    | Some(storage) =>
+    | Some(journal) =>
       let now = Browser.nowMs()
       switch Commands.planCreateTask(
         appState,
@@ -470,7 +490,7 @@ let make = () => {
         pushUndoSnapshot(`Create "${mutation.task.title}"`)
         setBusy(_ => true)
         setErrorMsg(_ => None)
-        switch await Storage.saveTaskMutation(storage, mutation) {
+        switch await LocalMutations.saveTaskMutation(journal, mutation, ~prev=None) {
         | Error(err) => setErrorMsg(_ => Some(Storage.storageErrorToString(err)))
         | Ok() =>
           setAppState(prev => {
@@ -490,9 +510,9 @@ let make = () => {
     ~patch: Task.updateTaskInput,
     ~onSuccess: unit => unit=() => (),
   ) => {
-    switch storageRef {
+    switch journalRef {
     | None => setErrorMsg(_ => Some("Local database is not ready yet."))
-    | Some(storage) =>
+    | Some(journal) =>
       let prevTaskOpt = appState.tasks->Array.find(t => t.id == taskId)
       let now = Browser.nowMs()
       switch Commands.planUpdateTask(
@@ -507,7 +527,7 @@ let make = () => {
         pushUndoSnapshot(`Update "${mutation.task.title}"`)
         setBusy(_ => true)
         setErrorMsg(_ => None)
-        switch await Storage.saveTaskMutation(storage, mutation) {
+        switch await LocalMutations.saveTaskMutation(journal, mutation, ~prev=prevTaskOpt) {
         | Error(err) => setErrorMsg(_ => Some(Storage.storageErrorToString(err)))
         | Ok() =>
           setAppState(prev => {
@@ -516,7 +536,7 @@ let make = () => {
             activityEvents: Array.concat(prev.activityEvents, [mutation.event]),
           })
           switch prevTaskOpt {
-          | Some(prevTask) => await maybeSpawnRecurring(storage, prevTask, mutation.task)
+          | Some(prevTask) => await maybeSpawnRecurring(journal, prevTask, mutation.task)
           | None => ()
           }
           onSuccess()
@@ -527,9 +547,8 @@ let make = () => {
   }
 
   let runDeleteTask = async (taskId: string) => {
-    switch storageRef {
-    | None => setErrorMsg(_ => Some("Local database is not ready yet."))
-    | Some(storage) =>
+    switch (storageRef, journalRef) {
+    | (Some(storage), Some(journal)) =>
       let deletedTitle =
         appState.tasks->Array.find(t => t.id == taskId)->Option.mapOr("task", t => t.title)
       let now = Browser.nowMs()
@@ -539,7 +558,7 @@ let make = () => {
         pushUndoSnapshot(`Delete "${deletedTitle}"`)
         setBusy(_ => true)
         setErrorMsg(_ => None)
-        switch await Storage.commitTaskDeletion(storage, deletion) {
+        switch await LocalMutations.commitTaskDeletion(journal, deletion) {
         | Error(err) => setErrorMsg(_ => Some(Storage.storageErrorToString(err)))
         | Ok() =>
           let removedDeps = Set.make()
@@ -567,13 +586,14 @@ let make = () => {
         }
         setBusy(_ => false)
       }
+    | _ => setErrorMsg(_ => Some("Local database is not ready yet."))
     }
   }
 
   let runReorderTasks = async (orderedTasks: array<task>, taskId: string, direction: int) => {
-    switch storageRef {
+    switch journalRef {
     | None => setErrorMsg(_ => Some("Local database is not ready yet."))
-    | Some(storage) =>
+    | Some(journal) =>
       let now = Browser.nowMs()
       switch Commands.planReorderWithinList(
         ~orderedTasks,
@@ -588,7 +608,14 @@ let make = () => {
           pushUndoSnapshot("Reorder tasks")
           setBusy(_ => true)
           setErrorMsg(_ => None)
-          switch await Storage.saveTaskBatch(storage, batch) {
+          let targetIndex = orderedTasks->Array.findIndex(t => t.id == taskId) + direction
+          switch await LocalMutations.reorderTask(
+            journal,
+            ~orderedTasks,
+            ~taskId,
+            ~targetIndex,
+            ~now,
+          ) {
           | Error(err) => setErrorMsg(_ => Some(Storage.storageErrorToString(err)))
           | Ok() =>
             let updatedById = Map.make()
@@ -611,9 +638,9 @@ let make = () => {
   }
 
   let runMoveTaskToIndex = async (orderedTasks: array<task>, taskId: string, targetIndex: int) => {
-    switch storageRef {
+    switch journalRef {
     | None => setErrorMsg(_ => Some("Local database is not ready yet."))
-    | Some(storage) =>
+    | Some(journal) =>
       let now = Browser.nowMs()
       switch Commands.planMoveTaskToIndex(
         ~orderedTasks,
@@ -628,7 +655,13 @@ let make = () => {
           pushUndoSnapshot("Reorder tasks")
           setBusy(_ => true)
           setErrorMsg(_ => None)
-          switch await Storage.saveTaskBatch(storage, batch) {
+          switch await LocalMutations.reorderTask(
+            journal,
+            ~orderedTasks,
+            ~taskId,
+            ~targetIndex,
+            ~now,
+          ) {
           | Error(err) => setErrorMsg(_ => Some(Storage.storageErrorToString(err)))
           | Ok() =>
             let updatedById = Map.make()
@@ -652,9 +685,9 @@ let make = () => {
 
   let runCascadeShift = (~rootTaskId: string, ~shiftDays: int) => {
     let exec = async () => {
-      switch storageRef {
+      switch journalRef {
       | None => setErrorMsg(_ => Some("Local database is not ready yet."))
-      | Some(storage) =>
+      | Some(journal) =>
         let now = Browser.nowMs()
         switch Commands.planCascadeShiftTasks(
           appState,
@@ -669,7 +702,7 @@ let make = () => {
             pushUndoSnapshot("Cascade shift tasks")
             setBusy(_ => true)
             setErrorMsg(_ => None)
-            switch await Storage.saveTaskBatch(storage, batch) {
+            switch await LocalMutations.saveTaskBatch(journal, batch, ~prevTasks=appState.tasks) {
             | Error(err) => setErrorMsg(_ => Some(Storage.storageErrorToString(err)))
             | Ok() =>
               let updatedById = Map.make()
@@ -1084,9 +1117,9 @@ let make = () => {
     ~onSuccess: unit => unit,
   ) => {
     let exec = async () => {
-      switch storageRef {
+      switch journalRef {
       | None => setErrorMsg(_ => Some("Local database is not ready yet."))
-      | Some(storage) =>
+      | Some(journal) =>
         let now = Browser.nowMs()
         switch Commands.planCreateProject(
           ~projectId=Browser.generateId(),
@@ -1101,7 +1134,7 @@ let make = () => {
           pushUndoSnapshot("Create project")
           setBusy(_ => true)
           setErrorMsg(_ => None)
-          switch await Storage.saveProjectMutation(storage, mutation) {
+          switch await LocalMutations.saveProjectMutation(journal, mutation) {
           | Error(err) => setErrorMsg(_ => Some(Storage.storageErrorToString(err)))
           | Ok() =>
             setAppState(prev => {
@@ -1127,9 +1160,9 @@ let make = () => {
     ~onSuccess: unit => unit,
   ) => {
     let exec = async () => {
-      switch storageRef {
+      switch journalRef {
       | None => setErrorMsg(_ => Some("Local database is not ready yet."))
-      | Some(storage) =>
+      | Some(journal) =>
         let now = Browser.nowMs()
         switch Commands.planUpdateProject(
           appState,
@@ -1146,7 +1179,7 @@ let make = () => {
           pushUndoSnapshot("Update project")
           setBusy(_ => true)
           setErrorMsg(_ => None)
-          switch await Storage.saveProjectMutation(storage, mutation) {
+          switch await LocalMutations.saveProjectMutation(journal, mutation) {
           | Error(err) => setErrorMsg(_ => Some(Storage.storageErrorToString(err)))
           | Ok() =>
             setAppState(prev => {
@@ -1165,9 +1198,9 @@ let make = () => {
 
   let runDeleteProject = (~projectId: string, ~onSuccess: unit => unit) => {
     let exec = async () => {
-      switch storageRef {
+      switch journalRef {
       | None => setErrorMsg(_ => Some("Local database is not ready yet."))
-      | Some(storage) =>
+      | Some(journal) =>
         let now = Browser.nowMs()
         switch Commands.planDeleteProject(
           appState,
@@ -1180,7 +1213,11 @@ let make = () => {
           pushUndoSnapshot("Delete project")
           setBusy(_ => true)
           setErrorMsg(_ => None)
-          switch await Storage.commitProjectDeletion(storage, deletion) {
+          switch await LocalMutations.commitProjectDeletion(
+            journal,
+            deletion,
+            ~prevTasks=appState.tasks,
+          ) {
           | Error(err) => setErrorMsg(_ => Some(Storage.storageErrorToString(err)))
           | Ok() =>
             let unlinkedById = Map.make()
