@@ -30,13 +30,16 @@ const sync4Res = await runSyncPhase4Tests();
 console.log('\n--- yatl App Local Mutation Journal Tests ---');
 const localMutationRes = await runLocalMutationTests();
 
+console.log('\n--- yatl Sync Phase 5 Tests ---');
+const sync5Res = await runSyncPhase5Tests();
+
 console.log('\n--- yatl Sync Phase 6 Tests ---');
 const sync6Res = await runSyncPhase6Tests();
 
 const totalPassed =
-  domainRes.passed + storageRes.passed + sync1Res.passed + sync2Res.passed + sync3Res.passed + sync4Res.passed + localMutationRes.passed + sync6Res.passed;
+  domainRes.passed + storageRes.passed + sync1Res.passed + sync2Res.passed + sync3Res.passed + sync4Res.passed + localMutationRes.passed + sync5Res.passed + sync6Res.passed;
 const totalFailed =
-  domainRes.failed + storageRes.failed + sync1Res.failed + sync2Res.failed + sync3Res.failed + sync4Res.failed + localMutationRes.failed + sync6Res.failed;
+  domainRes.failed + storageRes.failed + sync1Res.failed + sync2Res.failed + sync3Res.failed + sync4Res.failed + localMutationRes.failed + sync5Res.failed + sync6Res.failed;
 
 console.log(`\nSummary: ${totalPassed} passed, ${totalFailed} failed`);
 if (totalFailed > 0) {

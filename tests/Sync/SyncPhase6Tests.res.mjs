@@ -462,7 +462,7 @@ async function run() {
     }
     tmp$1 = tmp$2;
   }
-  assertTrue("Status snapshot reports pending ops, provider state, and humanizeError maps all failure classes", tmp$1 && humanized.every(param => containsIgnoreCase(SyncSettings.humanizeError(param[0]), param[1])) && SyncSettings.providerKindAvailable("WebDAVKind") && !SyncSettings.providerKindAvailable("LocalhostKind") && !SyncSettings.providerKindAvailable("RemoteHttpKind"), "status snapshot or humanizeError mapping mismatch");
+  assertTrue("Status snapshot reports pending ops, provider state, and humanizeError maps all failure classes", tmp$1 && humanized.every(param => containsIgnoreCase(SyncSettings.humanizeError(param[0]), param[1])) && SyncSettings.providerKindAvailable("WebDAVKind") && SyncSettings.providerKindAvailable("LocalhostKind") && SyncSettings.providerKindAvailable("RemoteHttpKind"), "status snapshot or humanizeError mapping mismatch");
   Storage.close(s1);
   let match$1 = await openFresh("yatl_p6_vault", devBUuid);
   let s2 = match$1[0];

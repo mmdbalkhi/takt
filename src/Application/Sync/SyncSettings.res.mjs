@@ -94,18 +94,14 @@ function providerKindLabel(kind) {
     case "WebDAVKind" :
       return "WebDAV";
     case "LocalhostKind" :
-      return "Localhost (planned)";
+      return "Localhost";
     case "RemoteHttpKind" :
-      return "Takt Remote (planned)";
+      return "Remote HTTP";
   }
 }
 
 function providerKindAvailable(kind) {
-  if (typeof kind !== "object") {
-    return kind === "WebDAVKind";
-  } else {
-    return false;
-  }
+  return typeof kind !== "object";
 }
 
 function fallbackToString(fallback) {

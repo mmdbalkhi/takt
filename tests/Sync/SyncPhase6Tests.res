@@ -396,8 +396,8 @@ let run = async () => {
     } &&
     humanized->Array.every(((raw, needle)) => containsIgnoreCase(SyncSettings.humanizeError(raw), needle)) &&
     SyncSettings.providerKindAvailable(SyncProvider.WebDAVKind) &&
-    !SyncSettings.providerKindAvailable(SyncProvider.LocalhostKind) &&
-    !SyncSettings.providerKindAvailable(SyncProvider.RemoteHttpKind),
+    SyncSettings.providerKindAvailable(SyncProvider.LocalhostKind) &&
+    SyncSettings.providerKindAvailable(SyncProvider.RemoteHttpKind),
     "status snapshot or humanizeError mapping mismatch",
   )
   Storage.close(s1)
