@@ -2,6 +2,7 @@
 // Calendar (Month default / Week with drag-and-drop), Today, Inbox/All (tags, dates, saved views),
 // Projects, Plans (visual DAG designer + Draft-to-Active baseline locking + SVG edge creation),
 // Graph (live task DAG + critical path + cascade shift), Review, Activity & JSON Backup,
+// Settings (Sync, Encryption, Devices, Conflicts, Encrypted Backup),
 // persistent global Focus Timer, checklists, recurring tasks, opt-in reminders, and Undo/Redo.
 
 open Types
@@ -15,6 +16,7 @@ type activeView =
   | GraphTab
   | ReviewTab
   | ActivityTab
+  | SettingsTab
 
 type undoSnapshot = {
   label: string,
@@ -39,6 +41,49 @@ type loadState =
   | Loading
   | Ready
   | Failed(string)
+
+type settingsViewProps = {
+  storage: Storage.t,
+  sessionEncryption: option<SyncProvider.encryptionConfig>,
+  autoSyncEnabled: bool,
+  periodicSnapshotsEnabled: bool,
+  calendarSystem: calendarSystem,
+  busy: bool,
+  onEncryptionChange: option<SyncProvider.encryptionConfig> => unit,
+  onAutoSyncChange: bool => unit,
+  onPeriodicSnapshotsChange: bool => unit,
+  onWorkspaceChanged: unit => unit,
+}
+
+// SettingsView (and the sync engine it pulls in) is loaded on demand so the
+// initial workspace bundle stays small.
+let loadSettingsView: unit => promise<React.component<settingsViewProps>> = %raw(`function () {
+  return import('./Components/SettingsView.res.mjs').then(m => m.make);
+}`)
+
+module LazySettingsView = {
+  let make = React.lazy_(loadSettingsView)
+}
+
+type syncRuntimeFlags = {
+  autoSync: bool,
+  periodicSnapshots: bool,
+}
+
+// Auto sync and periodic snapshots live in the lazy sync chunk as well.
+let loadSyncFlags: Storage.t => promise<syncRuntimeFlags> = %raw(`function (storage) {
+  return import('../Application/Sync/SyncAppRuntime.res.mjs').then(m => m.loadFlags(storage));
+}`)
+
+let runAutoSyncTick: (Storage.t, SyncProvider.encryptionConfig, float) => promise<
+  result<bool, string>,
+> = %raw(`function (storage, encryption, now) {
+  return import('../Application/Sync/SyncAppRuntime.res.mjs').then(m => m.runAutoSync(storage, encryption, now));
+}`)
+
+let runPeriodicSnapshot: (Storage.t, string, float) => promise<result<bool, string>> = %raw(`function (storage, id, now) {
+  return import('../Application/Sync/SyncAppRuntime.res.mjs').then(m => m.maybeCreatePeriodicSnapshot(storage, id, now));
+}`)
 
 let parseOptionalDate = (raw: string, fieldName: string): result<option<dateOnly>, string> => {
   let trimmed = String.trim(raw)
@@ -140,6 +185,11 @@ let make = () => {
   let (showTimerLauncher, setShowTimerLauncher) = React.useState(() => false)
   let (quickFocusTaskId, setQuickFocusTaskId) = React.useState(() => "")
   let (showAdvancedFilters, setShowAdvancedFilters) = React.useState(() => false)
+  let (sessionEncryption, setSessionEncryption) = React.useState(() =>
+    (None: option<SyncProvider.encryptionConfig>)
+  )
+  let (autoSyncEnabled, setAutoSyncEnabled) = React.useState(() => false)
+  let (periodicSnapshotsEnabled, setPeriodicSnapshotsEnabled) = React.useState(() => false)
 
   let fileInputRef = React.useRef(Nullable.null)
   let undoRef = React.useRef(() => ())
@@ -234,6 +284,7 @@ let make = () => {
       | "6" => setActiveView(_ => GraphTab)
       | "7" => setActiveView(_ => ReviewTab)
       | "8" => setActiveView(_ => ActivityTab)
+      | "9" => setActiveView(_ => SettingsTab)
       | "n" | "N" =>
         setErrorMsg(_ => None)
         setEditorMode(_ => Creating)
@@ -293,9 +344,12 @@ let make = () => {
               Some(cs)
             | _ => None
             }
+            let flags = await loadSyncFlags(storage)
             setStorageRef(_ => Some(storage))
             setFocusTimer(_ => loadedTimer)
             setSavedViews(_ => loadedViews)
+            setAutoSyncEnabled(_ => flags.autoSync)
+            setPeriodicSnapshotsEnabled(_ => flags.periodicSnapshots)
             switch loadedTheme {
             | Some(t) => setActiveTheme(_ => t)
             | None => ()
@@ -355,17 +409,127 @@ let make = () => {
     switch await Storage.loadFullWorkspace(storage) {
     | Error(err) => setErrorMsg(_ => Some(Storage.storageErrorToString(err)))
     | Ok((projects, tasks, plans, dependencies, workSessions, activityEvents)) =>
-      setAppState(_ => {
-        AppState.projects: projects,
-        tasks,
-        plans,
-        dependencies,
-        workSessions,
-        activityEvents,
-        today: Browser.localToday(),
-      })
+      let loadedViews = switch await Storage.loadSavedViews(storage) {
+      | Ok(arr) => arr
+      | Error(_) => []
+      }
+      let loadedTheme = switch await Storage.loadTheme(storage) {
+      | Ok(Some(key)) =>
+        let t = Theme.fromString(key)
+        Browser.applyTheme(Theme.toString(t), Theme.isDark(t))
+        Some(t)
+      | _ => None
+      }
+      let loadedCalendar = switch await Storage.loadCalendarSystem(storage) {
+      | Ok(Some(key)) =>
+        let cs = calendarSystemFromString(key)
+        Browser.setStoredCalendarSystem(calendarSystemToString(cs))
+        Some(cs)
+      | _ => None
+      }
+      setSavedViews(_ => loadedViews)
+      switch loadedTheme {
+      | Some(t) => setActiveTheme(_ => t)
+      | None => ()
+      }
+      switch loadedCalendar {
+      | Some(cs) => setCalendarSystem(_ => cs)
+      | None => ()
+      }
+      switch await LocalMutations.connect(
+        ~storage,
+        ~generateUuid=Browser.generateId,
+        ~now=Browser.nowMs(),
+      ) {
+      | Error(err) => setErrorMsg(_ => Some(Storage.storageErrorToString(err)))
+      | Ok(journal) =>
+        switch await LocalMutations.bootstrap(
+          journal,
+          ~tasks,
+          ~projects,
+          ~now=Browser.nowMs(),
+        ) {
+        | Error(err) => setErrorMsg(_ => Some(Storage.storageErrorToString(err)))
+        | Ok() =>
+          let orderedTasks = await LocalMutations.orderTasks(journal, ~tasks)
+          setJournalRef(_ => Some(journal))
+          setAppState(_ => {
+            AppState.projects: projects,
+            tasks: orderedTasks,
+            plans,
+            dependencies,
+            workSessions,
+            activityEvents,
+            today: Browser.localToday(),
+          })
+        }
+      }
     }
   }
+
+  // Auto Sync: periodically push/pull with the primary provider while the vault is unlocked.
+  React.useEffect3(() => {
+    if loadState != Ready || !autoSyncEnabled {
+      None
+    } else {
+      switch (storageRef, sessionEncryption) {
+      | (Some(storage), Some(encryption)) =>
+        let running = ref(false)
+        let tick = async () => {
+          if !running.contents {
+            running := true
+            switch await runAutoSyncTick(storage, encryption, Browser.nowMs()) {
+            | Ok(true) => await reloadFromDb(storage)
+            | Ok(false) | Error(_) => ()
+            }
+            running := false
+          }
+        }
+        tick()->ignore
+        let setup: (unit => unit) => int = %raw(`function (cb) {
+          return window.setInterval(cb, 60000);
+        }`)
+        let clear: int => unit = %raw(`function (id) {
+          window.clearInterval(id);
+        }`)
+        let id = setup(() => tick()->ignore)
+        Some(() => clear(id))
+      | _ => None
+      }
+    }
+  }, (loadState == Ready, autoSyncEnabled, sessionEncryption))
+
+  // Periodic local journal snapshots (gated to every 15 minutes by SyncBackup).
+  React.useEffect2(() => {
+    if loadState != Ready || !periodicSnapshotsEnabled {
+      None
+    } else {
+      switch storageRef {
+      | None => None
+      | Some(storage) =>
+        let tick = () => {
+          let exec = async () => {
+            let _ = await runPeriodicSnapshot(
+              storage,
+              `snapshot-${Browser.generateId()}`,
+              Browser.nowMs(),
+            )
+            ()
+          }
+          exec()->ignore
+        }
+        tick()
+        let setup: (unit => unit) => int = %raw(`function (cb) {
+          return window.setInterval(cb, 60000);
+        }`)
+        let clear: int => unit = %raw(`function (id) {
+          window.clearInterval(id);
+        }`)
+        let id = setup(tick)
+        Some(() => clear(id))
+      }
+    }
+  }, (loadState == Ready, periodicSnapshotsEnabled))
 
   let commitUndoRestore = async (snap: undoSnapshot) => {
     switch storageRef {
@@ -1701,7 +1865,7 @@ let make = () => {
     | Some(pid) => ProjectView(pid)
     | None => AllTasks
     }
-  | CalendarTab | PlansTab | GraphTab | ReviewTab | ActivityTab => AllTasks
+  | CalendarTab | PlansTab | GraphTab | ReviewTab | ActivityTab | SettingsTab => AllTasks
   }
 
   let isAllMode = activeView == InboxTab && inboxMode == AllMode
@@ -1774,6 +1938,10 @@ let make = () => {
   | ActivityTab => (
       "Activity & Backup",
       "Change history, reminders, and local JSON backups.",
+    )
+  | SettingsTab => (
+      "Settings",
+      "Synchronization, encryption, devices, conflict resolution, and backup & restore.",
     )
   }
 
@@ -2397,7 +2565,8 @@ let make = () => {
     activeView == CalendarTab ||
     activeView == PlansTab ||
     activeView == GraphTab ||
-    activeView == ReviewTab
+    activeView == ReviewTab ||
+    activeView == SettingsTab
       ? "workspace workspace-wide"
       : "workspace"
   let showSearch =
@@ -2489,6 +2658,14 @@ let make = () => {
             onClick={_ => setActiveView(_ => ActivityTab)}
           >
             {React.string("Activity")}
+          </button>
+
+          <button
+            type_="button"
+            className={activeView == SettingsTab ? "nav-link is-active" : "nav-link"}
+            onClick={_ => setActiveView(_ => SettingsTab)}
+          >
+            {React.string("Settings")}
           </button>
         </nav>
 
@@ -3022,6 +3199,57 @@ let make = () => {
           />
         }
       | ActivityTab => renderActivityView()
+      | SettingsTab =>
+        switch loadState {
+        | Loading =>
+          <div className="list-surface" ariaBusy={true}>
+            <div className="skeleton-row">
+              <div className="skeleton-bar skeleton-title" />
+              <div className="skeleton-bar skeleton-meta" />
+            </div>
+          </div>
+        | Failed(msg) =>
+          <div className="list-surface">
+            <div className="empty-state">
+              <h3 className="empty-title"> {React.string("Database unavailable")} </h3>
+              <p className="empty-copy"> {React.string(msg)} </p>
+            </div>
+          </div>
+        | Ready =>
+          switch storageRef {
+          | None =>
+            <div className="list-surface">
+              <div className="empty-state">
+                <h3 className="empty-title"> {React.string("Settings unavailable")} </h3>
+                <p className="empty-copy"> {React.string("Local database is not ready yet.")} </p>
+              </div>
+            </div>
+          | Some(storage) =>
+            <React.Suspense
+              fallback={
+                <div className="list-surface" ariaBusy={true}>
+                  <div className="skeleton-row">
+                    <div className="skeleton-bar skeleton-title" />
+                    <div className="skeleton-bar skeleton-meta" />
+                  </div>
+                </div>
+              }
+            >
+              <LazySettingsView
+                storage={storage}
+                sessionEncryption={sessionEncryption}
+                autoSyncEnabled={autoSyncEnabled}
+                periodicSnapshotsEnabled={periodicSnapshotsEnabled}
+                calendarSystem={calendarSystem}
+                busy={busy}
+                onEncryptionChange={next => setSessionEncryption(_ => next)}
+                onAutoSyncChange={enabled => setAutoSyncEnabled(_ => enabled)}
+                onPeriodicSnapshotsChange={enabled => setPeriodicSnapshotsEnabled(_ => enabled)}
+                onWorkspaceChanged={() => reloadFromDb(storage)->ignore}
+              />
+            </React.Suspense>
+          }
+        }
       | ProjectsTab =>
         <>
           <ProjectPanel
@@ -3133,8 +3361,8 @@ let make = () => {
               <kbd className="kbd-key"> {React.string("/")} </kbd>
             </div>
             <div className="shortcuts-row">
-              <span className="summary-meta"> {React.string("Switch views (Calendar to Activity)")} </span>
-              <kbd className="kbd-key"> {React.string("1 – 8")} </kbd>
+              <span className="summary-meta"> {React.string("Switch views (Calendar to Settings)")} </span>
+              <kbd className="kbd-key"> {React.string("1 – 9")} </kbd>
             </div>
             <div className="shortcuts-row">
               <span className="summary-meta"> {React.string("Toggle Gregorian / Jalali calendar")} </span>
