@@ -372,13 +372,48 @@ let applyOperation = (inputState: replayState, op: journalOperation): (replaySta
   }
 }
 
-// Replays operations deterministically (sorted by OperationId) and idempotently.
+// Replays operations deterministically and idempotently.
+// Causal depth (longest dependency chain) orders an operation after everything in its
+// causal context; OperationId breaks ties between concurrent operations. This keeps
+// replay deterministic while ensuring a conflict resolution op is never overwritten by
+// the causally older remote write it resolved.
 let replay = (~baseState: option<replayState>=None, ops: array<journalOperation>): (
   replayState,
   array<string>,
 ) => {
+  let byId = Map.make()
+  ops->Array.forEach(op => Map.set(byId, OperationId.toString(op.id), op))
+  let depths = Map.make()
+  let inProgress = Set.make()
+  let rec depth = (op: journalOperation): int => {
+    let key = OperationId.toString(op.id)
+    switch Map.get(depths, key) {
+    | Some(d) => d
+    | None =>
+      if Set.has(inProgress, key) {
+        0
+      } else {
+        Set.add(inProgress, key)
+        let d = ref(0)
+        op.causalContext->Dict.forEachWithKey((seq, devKey) => {
+          let depKey = `${devKey}:${Int.toString(seq)}`
+          if depKey != key {
+            switch Map.get(byId, depKey) {
+            | Some(depOp) => d := Pervasives.max(d.contents, depth(depOp) + 1)
+            | None => ()
+            }
+          }
+        })
+        Map.set(depths, key, d.contents)
+        d.contents
+      }
+    }
+  }
   let sorted = Array.copy(ops)
-  sorted->Array.sort((a, b) => OperationId.compare(a.id, b.id))
+  sorted->Array.sort((a, b) => {
+    let byDepth = Int.compare(depth(a), depth(b))
+    byDepth != 0.0 ? byDepth : OperationId.compare(a.id, b.id)
+  })
   let curr = ref(baseState->Option.getOr(emptyState()))
   let errors = []
   sorted->Array.forEach(op => {

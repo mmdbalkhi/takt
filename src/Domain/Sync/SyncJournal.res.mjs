@@ -7,6 +7,7 @@ import * as SyncTypes from "./SyncTypes.res.mjs";
 import * as SyncCodecs from "../../Infrastructure/Sync/SyncCodecs.res.mjs";
 import * as Stdlib_Dict from "@rescript/runtime/lib/es6/Stdlib_Dict.js";
 import * as Stdlib_JSON from "@rescript/runtime/lib/es6/Stdlib_JSON.js";
+import * as Primitive_int from "@rescript/runtime/lib/es6/Primitive_int.js";
 import * as Stdlib_Option from "@rescript/runtime/lib/es6/Stdlib_Option.js";
 import * as SyncCausality from "./SyncCausality.res.mjs";
 import * as Primitive_object from "@rescript/runtime/lib/es6/Primitive_object.js";
@@ -595,8 +596,48 @@ function applyOperation(inputState, op) {
 
 function replay(baseStateOpt, ops) {
   let baseState = baseStateOpt !== undefined ? Primitive_option.valFromOption(baseStateOpt) : undefined;
+  let byId = new Map();
+  ops.forEach(op => {
+    byId.set(SyncTypes.OperationId.toString(op.id), op);
+  });
+  let depths = new Map();
+  let inProgress = new Set();
+  let depth = op => {
+    let key = SyncTypes.OperationId.toString(op.id);
+    let d = depths.get(key);
+    if (d !== undefined) {
+      return d;
+    }
+    if (inProgress.has(key)) {
+      return 0;
+    }
+    inProgress.add(key);
+    let d$1 = {
+      contents: 0
+    };
+    Stdlib_Dict.forEachWithKey(op.causalContext, (seq, devKey) => {
+      let depKey = devKey + `:` + seq.toString();
+      if (depKey === key) {
+        return;
+      }
+      let depOp = byId.get(depKey);
+      if (depOp !== undefined) {
+        d$1.contents = Primitive_int.max(d$1.contents, depth(depOp) + 1 | 0);
+        return;
+      }
+    });
+    depths.set(key, d$1.contents);
+    return d$1.contents;
+  };
   let sorted = ops.slice();
-  sorted.sort((a, b) => SyncTypes.OperationId.compare(a.id, b.id));
+  sorted.sort((a, b) => {
+    let byDepth = Primitive_int.compare(depth(a), depth(b));
+    if (byDepth !== 0.0) {
+      return byDepth;
+    } else {
+      return SyncTypes.OperationId.compare(a.id, b.id);
+    }
+  });
   let curr = {
     contents: Stdlib_Option.getOr(baseState, emptyState())
   };
