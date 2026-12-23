@@ -1,0 +1,10 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "takt-webdav-cors-proxy",
+  "main": "src/Worker.res.mjs",
+  "compatibility_date": "2026-01-01",
+  "vars": {
+    "ALLOWED_ORIGIN": "https://www.mmdbalkhi.ir",
+    "ALLOWED_TARGETS": "https://your-nextcloud-domain.example/remote.php/dav/files/"
+  }
+}

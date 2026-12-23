@@ -1,0 +1,47 @@
+#+TITLE: Yatl WebDAV CORS Proxy
+#+OPTIONS: toc:2 num:nil
+
+A minimal, security-scoped Cloudflare Worker written in ReScript to forward
+WebDAV requests from the Yatl web client when a target WebDAV server does
+not return CORS headers.
+
+* Why This Exists
+Browsers block direct cross-origin requests to WebDAV servers (such as
+Nextcloud) unless the server explicitly sends CORS headers. Because Yatl
+encrypts data client-side (E2EE), this proxy only forwards opaque
+ciphertext and HTTP metadata; it does not read task plaintext.
+
+To avoid turning the worker into an open proxy, requests are restricted to:
+- A single allowed browser origin (~ALLOWED_ORIGIN~)
+- Explicit HTTPS target prefixes (~ALLOWED_TARGETS~)
+
+* Setup and Usage
+1. Install dependencies:
+   #+begin_src sh
+   npm install
+   #+end_src
+
+2. Edit ~wrangler.jsonc~ and set:
+   - ~ALLOWED_ORIGIN~: your Yatl web origin (for example ~https://www.mmdbalkhi.ir~)
+   - ~ALLOWED_TARGETS~: comma-separated HTTPS WebDAV URL prefixes allowed as ~?target=~
+
+3. Run locally in development mode:
+   #+begin_src sh
+   npm run dev
+   #+end_src
+
+4. Deploy to Cloudflare Workers:
+   #+begin_src sh
+   npm run deploy
+   #+end_src
+
+* Request Format
+Send requests to the deployed worker URL with a ~target~ query parameter:
+#+begin_src text
+https://<your-worker>.workers.dev/?target=https://cloud.example.com/remote.php/dav/files/user/takt/
+#+end_src
+
+* Security and Trade-offs
+- Always restrict ~ALLOWED_TARGETS~ so arbitrary external URLs cannot be queried.
+- The worker observes request timing, target URLs, and ciphertext sizes.
+- Free Cloudflare Workers tier has daily request and CPU limits; keep usage scoped to personal/trusted sync.

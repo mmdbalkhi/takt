@@ -1,0 +1,16 @@
+{
+  "name": "yatl-cors-proxy",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "rescript",
+    "watch": "rescript -w",
+    "dev": "npm run build && wrangler dev",
+    "deploy": "npm run build && wrangler deploy"
+  },
+  "devDependencies": {
+    "rescript": "^11.1.0",
+    "wrangler": "^3.0.0"
+  }
+}
